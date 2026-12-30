@@ -1,0 +1,245 @@
+/* The dashboard controls use local line icons. Each mask inherits the
+   foreground color of its control, including hover and selected states. */
+i:is(
+  .fa-house, .fa-plus, .fa-bars, .fa-xmark, .fa-magnifying-glass, .fa-bell,
+  .fa-user, .fa-user-group, .fa-users, .fa-people-group, .fa-seedling,
+  .fa-address-card, .fa-chart-line, .fa-gear, .fa-message, .fa-envelope-open-text,
+  .fa-hand-sparkles, .fa-comment-dots, .fa-comments, .fa-shield-halved, .fa-shield,
+  .fa-shield-heart, .fa-shield-circle-check, .fa-link-slash, .fa-clipboard-list,
+  .fa-flag, .fa-ticket, .fa-user-check, .fa-headphones, .fa-bolt, .fa-box-archive,
+  .fa-gift, .fa-rocket, .fa-arrow-right-from-bracket, .fa-right-from-bracket,
+  .fa-rotate-right, .fa-arrows-rotate, .fa-rotate, .fa-pen-nib, .fa-wand-magic-sparkles,
+  .fa-user-plus, .fa-user-minus, .fa-triangle-exclamation, .fa-circle-info,
+  .fa-circle-check, .fa-arrow-left, .fa-arrow-right, .fa-robot, .fa-sliders,
+  .fa-chevron-down, .fa-hashtag, .fa-check, .fa-clock, .fa-face-smile,
+  .fa-circle-minus, .fa-power-off, .fa-folder-open, .fa-envelope, .fa-envelope-circle-check,
+  .fa-floppy-disk, .fa-arrow-trend-up, .fa-rotate-left, .fa-cloud, .fa-grid-2,
+  .fa-users-gear, .fa-stethoscope, .fa-key, .fa-hard-drive, .fa-server,
+  .fa-paper-plane, .fa-calendar-check, .fa-heart, .fa-lock, .fa-trash-can, .fa-trash,
+  .fa-copy, .fa-file-lines, .fa-link, .fa-terminal, .fa-volume-high,
+  .fa-mug-hot, .fa-mug-saucer
+)::before {
+  content: "";
+  display: inline-block;
+  vertical-align: -.13em;
+  width: 1.1em;
+  height: 1.1em;
+  background-color: currentColor;
+  mask: var(--glyph) center / contain no-repeat;
+}
+
+.fa-house {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 11l10-8 10 8M5 9v12h5v-7h4v7h5V9'/%3E%3C/svg%3E");
+}
+.fa-plus {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v16M4 12h16'/%3E%3C/svg%3E");
+}
+.fa-bars {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5h18M3 12h18M3 19h18'/%3E%3C/svg%3E");
+}
+.fa-xmark {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 5l14 14M5 19 19 5'/%3E%3C/svg%3E");
+}
+.fa-magnifying-glass {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6'/%3E%3C/svg%3E");
+}
+.fa-bell {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 17c3-4 2-6 2.5-9a6 6 0 0 1 12 0c.5 3-.5 5 2.5 9ZM10 20q2 3 4 0'/%3E%3C/svg%3E");
+}
+.fa-user {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21q0-7 8-7t8 7'/%3E%3C/svg%3E");
+}
+.fa-user-group, .fa-users, .fa-people-group {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM2 20q0-5.5 6.5-5.5T15 20M16 5q5 3 0 6M18 15q4 .5 4 5'/%3E%3C/svg%3E");
+}
+.fa-seedling {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21v-6Q3 15 3 7q8 0 9 8m0-4q0-8 9-8 0 8-9 8v5'/%3E%3C/svg%3E");
+}
+.fa-address-card {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2Zm7 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM5 16q3-4 7 0m3-6h4m-4 4h3'/%3E%3C/svg%3E");
+}
+.fa-chart-line {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3v17h18M7 14l4-5 4 3 6-7'/%3E%3C/svg%3E");
+}
+.fa-gear {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 2h4l.6 2.6 2 .9L19 4l2.5 4-2 2v4l2 2-2.5 4-2.4-1.5-2 .9L14 22h-4l-.6-2.6-2-.9L5 20l-2.5-4 2-2v-4l-2-2L5 4l2.4 1.5 2-.9ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z'/%3E%3C/svg%3E");
+}
+.fa-message {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 3h14q2 0 2 2v11q0 2-2 2H9l-6 4V5q0-2 2-2ZM8 9h8m-8 4h5'/%3E%3C/svg%3E");
+}
+.fa-envelope-open-text {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9l9-6 9 6v12H3ZM3 10l9 6 9-6M10 10h4'/%3E%3C/svg%3E");
+}
+.fa-hand-sparkles {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 13q3-1 6 3L6 8a1.5 1.5 0 0 1 3-1l2 5-2.5-8a1.5 1.5 0 0 1 3-1l3 8-1-5a1.5 1.5 0 0 1 3-.5l3 9q1 7-6 7.5-5 0-10-9ZM21 3v4m-2-2h4'/%3E%3C/svg%3E");
+}
+.fa-comment-dots, .fa-comments {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 11q0 8-9 8H8l-5 2 1-6Q0 3 12 3q9 0 9 8ZM8 11h.2M12 11h.2M16 11h.2'/%3E%3C/svg%3E");
+}
+.fa-shield-halved, .fa-shield {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2q4 3 8 3v6q0 6-8 11-8-5-8-11V5q4 0 8-3Zm0 1v18'/%3E%3C/svg%3E");
+}
+.fa-shield-heart, .fa-shield-circle-check {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2q4 3 8 3v6q0 6-8 11-8-5-8-11V5q4 0 8-3ZM8.5 11.5l2.5 2.5 5-5'/%3E%3C/svg%3E");
+}
+.fa-link-slash {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 6l2-2a5.6 5.6 0 0 1 8 8l-2 2M14 18l-2 2a5.6 5.6 0 0 1-8-8l2-2M3 3l18 18'/%3E%3C/svg%3E");
+}
+.fa-clipboard-list {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 5H5v16h14V5h-3M9 2h6v5H9ZM9 12h6m-6 4h4'/%3E%3C/svg%3E");
+}
+.fa-flag {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 22V4q4-3 8-1t8 0v11q-4 2-8 0t-8 1'/%3E%3C/svg%3E");
+}
+.fa-ticket {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5h20v4a3 3 0 0 0 0 6v4H2v-4a3 3 0 0 0 0-6ZM15 6v1m0 4v2m0 4v1'/%3E%3C/svg%3E");
+}
+.fa-user-check {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM2 20q0-6 6.5-6t6.5 6M15 10l2 2 5-5'/%3E%3C/svg%3E");
+}
+.fa-headphones {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 15v-3a9 9 0 0 1 18 0v3M3 13h5v7H5q-2 0-2-2ZM21 13h-5v7h3q2 0 2-2Z'/%3E%3C/svg%3E");
+}
+.fa-bolt {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2 4 14h7l-1 8 10-12h-7Z'/%3E%3C/svg%3E");
+}
+.fa-box-archive {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4h20v5H2Zm2 5v11h16V9m-10 4h4'/%3E%3C/svg%3E");
+}
+.fa-gift {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 8h20v5H2Zm2 5v8h16v-8M12 21V8C-1 8 8-6 12 8c4-14 13 0 0 0'/%3E%3C/svg%3E");
+}
+.fa-rocket {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 13Q12 2 21 3q1 9-10 15ZM9 9H5l-3 4h4m9 2v4l-4 3v-4m-5-1-3 4 4-2M16 8l-.5.5'/%3E%3C/svg%3E");
+}
+.fa-arrow-right-from-bracket, .fa-right-from-bracket {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 3H4v18h6M10 12h11m-5-5 5 5-5 5'/%3E%3C/svg%3E");
+}
+.fa-rotate-right, .fa-arrows-rotate, .fa-rotate {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 5v6h-6m6 0a8 8 0 1 0-1.5 6'/%3E%3C/svg%3E");
+}
+.fa-pen-nib {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 21l3-12 9-3 3 3-3 9ZM14 5l3-3 5 5-3 3Zm-4 9-6 6m8-8h-.1'/%3E%3C/svg%3E");
+}
+.fa-wand-magic-sparkles {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 18 15 6l3 3L6 21Zm8-8 3 3M5 3v5M2.5 5.5h5M19 14v6m-3-3h6M20 2v2m-1-1h2'/%3E%3C/svg%3E");
+}
+.fa-user-plus {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM2 20q0-6 6.5-6t6.5 6M15 10h7m-3.5-3.5v7'/%3E%3C/svg%3E");
+}
+.fa-user-minus {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM2 20q0-6 6.5-6t6.5 6M15 10h7'/%3E%3C/svg%3E");
+}
+.fa-triangle-exclamation {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 21h20ZM12 10v4m0 3v.2'/%3E%3C/svg%3E");
+}
+.fa-circle-info {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v6m0-10v.1'/%3E%3C/svg%3E");
+}
+.fa-circle-check {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM7.5 12l3 3 6-6'/%3E%3C/svg%3E");
+}
+.fa-arrow-left {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12H3l7-7m0 14-7-7'/%3E%3C/svg%3E");
+}
+.fa-arrow-right {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h18l-7-7m0 14 7-7'/%3E%3C/svg%3E");
+}
+.fa-robot {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v4M7 7h10q3 0 3 3v10H4V10q0-3 3-3ZM2 12v4m20-4v4M9 12v1m6-1v1m-5 4h4'/%3E%3C/svg%3E");
+}
+.fa-sliders {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5h18M3 12h18M3 19h18M7 3v4m9 3v4m-6 3v4'/%3E%3C/svg%3E");
+}
+.fa-chevron-down {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9l7 7 7-7'/%3E%3C/svg%3E");
+}
+.fa-hashtag {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 3 6 21m12-18-4 18M4 8h17M3 16h17'/%3E%3C/svg%3E");
+}
+.fa-check {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12l5 5L20 6'/%3E%3C/svg%3E");
+}
+.fa-clock {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2'/%3E%3C/svg%3E");
+}
+.fa-face-smile {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM8 10v.1M16 10v.1M8 15q4 4 8 0'/%3E%3C/svg%3E");
+}
+ap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2'/%3E%3C/svg%3E");
+}
+.fa-face-smile {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM8 10v.1M16 10v.1M8 15q4 4 8 0'/%3E%3C/svg%3E");
+}
+.fa-circle-minus {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM7 12h10'/%3E%3C/svg%3E");
+}
+.fa-power-off {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v10M7 5a9 9 0 1 0 10 0'/%3E%3C/svg%3E");
+}
+.fa-folder-open {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 19V5h7l2 3h8v3M3 19l3-8h16l-3 8Z'/%3E%3C/svg%3E");
+}
+.fa-envelope, .fa-envelope-circle-check {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5h20v14H2Zm0 1 10 8L22 6'/%3E%3C/svg%3E");
+}
+.fa-floppy-disk {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3h14l4 4v14H3ZM7 3v6h9V3M7 21v-7h10v7'/%3E%3C/svg%3E");
+}
+.fa-arrow-trend-up {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 17l6-6 4 4 8-9M15 6h6v6'/%3E%3C/svg%3E");
+}
+.fa-rotate-left {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5v6h6m-6 0a8 8 0 1 1 1.5 6'/%3E%3C/svg%3E");
+}
+.fa-cloud {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 19a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 0 1-1 8Z'/%3E%3C/svg%3E");
+}
+.fa-grid-2 {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3h7v7H3Zm11 0h7v7h-7ZM3 14h7v7H3Zm11 0h7v7h-7Z'/%3E%3C/svg%3E");
+}
+.fa-users-gear {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM2 20q0-6 6.5-6l1.5.1M20 16a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM16.5 11v1.5m0 7V21m-5-5H13m7 0h1.5'/%3E%3C/svg%3E");
+}
+.fa-stethoscope {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3H4v5a4 4 0 0 0 8 0V3h-2M8 12v4a5 5 0 0 0 10 0v-3m2.5-2.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z'/%3E%3C/svg%3E");
+}
+.fa-key {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 14a6 6 0 1 0-4-4l-7 7v4h4v-3h3v-1Zm2-6h.1'/%3E%3C/svg%3E");
+}
+.fa-hard-drive, .fa-server {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 13l3-9h14l3 9v7H2ZM2 13h20M6 16.5h.2m3 0h.2'/%3E%3C/svg%3E");
+}
+.fa-paper-plane {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 10 22 2l-8 20-4-8ZM10 14 22 2'/%3E%3C/svg%3E");
+}
+.fa-calendar-check {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5h18v16H3Zm0 5h18M8 3v4m8-4v4m-7 8 2 2 4-4'/%3E%3C/svg%3E");
+}
+.fa-heart {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21C9 18 2 14 2 9a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 5-7 9-10 12Z'/%3E%3C/svg%3E");
+}
+.fa-lock {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 10h14v11H5Zm3 0V7a4 4 0 0 1 8 0v3m-4 5v2'/%3E%3C/svg%3E");
+}
+.fa-trash-can, .fa-trash {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 5v6m4-6v6'/%3E%3C/svg%3E");
+}
+.fa-copy {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 8h13v13H8ZM4 16H3V3h13v1'/%3E%3C/svg%3E");
+}
+.fa-file-lines {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 3h9l5 5v13H5Zm9 0v6h5m-10 4h6m-6 4h4'/%3E%3C/svg%3E");
+}
+.fa-link {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 8l4-4a5 5 0 0 1 7 7l-4 4M8 9l-4 4a5 5 0 0 0 7 7l4-4M9 15l6-6'/%3E%3C/svg%3E");
+}
+.fa-terminal {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5l7 7-7 7m9-1h7'/%3E%3C/svg%3E");
+}
+.fa-volume-high {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9h4l5-5v16l-5-5H3ZM16 9q3 3 0 6m3-9q6 6 0 12'/%3E%3C/svg%3E");
+}
+.fa-mug-hot, .fa-mug-saucer {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9h14v5q0 6-7 6t-7-6Zm14 1h2a3 3 0 0 1-2 6M6 3v2m4-2v2m4-2v2'/%3E%3C/svg%3E");
+}

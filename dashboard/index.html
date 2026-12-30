@@ -12,6 +12,7 @@
       href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/css/all.min.css"
     />
     <link rel="stylesheet" href="/bean.css" />
+    <link rel="stylesheet" href="/controls.css" />
   </head>
   <body>
     <main class="shell">
@@ -42,12 +43,20 @@
 
         <header class="topbar">
           <div class="home-brand">
+            <button type="button" class="nav-toggle" aria-label="Open server navigation" aria-controls="server-navigation" aria-expanded="false">
+              <i class="fa-solid fa-bars" aria-hidden="true"></i>
+            </button>
             <button class="home-bean-button" type="button" data-tab-link="overview" aria-label="Open overview" title="Open overview">
               <img class="bean-mark" src="/assets/bean-icon.png" alt="" />
             </button>
             <p class="home-brand-name">Bean</p>
+            <strong class="mobile-server-name" data-guild-name>Bean</strong>
           </div>
 
+          <button type="button" id="quick-switch" aria-label="Jump to a channel" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <span>Jump to…</span><kbd>Ctrl K</kbd>
+          </button>
           <div class="status-cluster">
             <time id="dashboard-clock" class="topbar-clock" aria-label="Local dashboard time">--:--</time>
             <span id="bot-status" class="topbar-presence">Checking</span>
@@ -66,27 +75,32 @@
           </div>
         </header>
 
-        <nav class="server-rail" aria-label="Servers">
-          <button class="server-rail-home" type="button" data-tab-link="overview" aria-label="Home">
-            <i class="fa-solid fa-house" aria-hidden="true"></i>
-            <span class="server-rail-tooltip" aria-hidden="true">Home</span>
-          </button>
-          <span class="server-rail-divider" aria-hidden="true"></span>
-          <div id="server-rail-list" class="server-rail-list" aria-label="Your servers"></div>
-          <a class="server-rail-add" href="/invite" target="_blank" rel="noopener noreferrer" aria-label="Add a server">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i>
-            <span class="server-rail-tooltip" aria-hidden="true">Add a server</span>
-          </a>
-        </nav>
+        <button class="nav-scrim" tabindex="-1" type="button" aria-label="Close server navigation"></button>
+        <div id="server-navigation">
+          <nav class="server-rail" aria-label="Servers">
+            <button class="server-rail-home" type="button" data-tab-link="overview" aria-label="Home">
+              <i class="fa-solid fa-house" aria-hidden="true"></i>
+              <span class="server-rail-tooltip" aria-hidden="true">Home</span>
+            </button>
+            <span class="server-rail-divider" aria-hidden="true"></span>
+            <div id="server-rail-list" class="server-rail-list" aria-label="Your servers"></div>
+            <a class="server-rail-add" href="/invite" target="_blank" rel="noopener noreferrer" aria-label="Add a server">
+              <i class="fa-solid fa-plus" aria-hidden="true"></i>
+              <span class="server-rail-tooltip" aria-hidden="true">Add a server</span>
+            </a>
+          </nav>
 
-        <div class="dashboard-layout">
           <nav class="dashboard-tabs" aria-label="Dashboard spaces">
+            <span class="channel-selection" aria-hidden="true"></span>
             <div class="guild-header">
               <strong class="guild-header-name" data-guild-name>Bean</strong>
               <small class="guild-header-members">
                 <i class="fa-solid fa-user-group" aria-hidden="true"></i>
                 <span data-guild-members>Members: —</span>
               </small>
+              <button type="button" class="nav-close" aria-label="Close server navigation">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+              </button>
             </div>
             <!-- Follows the header but is pulled up behind it, so the name overlays the art. -->
             <div class="guild-banner" aria-hidden="true">
@@ -219,6 +233,8 @@
               <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>
             </button>
           </div>
+        </div>
+        <div class="dashboard-layout">
           <div class="dashboard-content">
             <!-- Discord's channel header: one element for all panels, filled by
                  renderChannelHeader() from the nav item that owns the active tab. -->
@@ -251,6 +267,9 @@
             </header>
             <section class="tab-panel overview-page" data-panel="overview">
               <main class="ov-channel" aria-label="Overview channel messages">
+                <button id="new-activity" type="button" aria-controls="activity-feed" hidden>
+                  <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> New activity
+                </button>
                 <div class="ov-channel-scroll">
                   <article class="ov-bean-message ov-welcome-message">
                     <span class="ov-message-avatar ov-bean-avatar">
@@ -292,7 +311,7 @@
 
                 <div class="ov-command-bar">
                   <button class="ov-command-add" type="button" data-create-launcher aria-label="Open create menu"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
-                  <input id="overview-command-search" class="ov-command-search" type="search" placeholder="Search Bean features…" aria-label="Search Bean features" autocomplete="off" aria-controls="overview-command-palette" aria-expanded="false" />
+                  <input id="overview-command-search" class="ov-command-search" type="search" role="combobox" placeholder="Search Bean features…" aria-label="Search Bean features" autocomplete="off" aria-autocomplete="list" aria-controls="overview-command-palette" aria-expanded="false" />
                   <button class="ov-command-shortcut" type="button" data-tab-link="messages" aria-label="Write a Discord message"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i></button>
                   <div id="overview-command-palette" class="ov-command-palette" role="listbox" aria-label="Bean features" hidden></div>
                 </div>
@@ -2357,7 +2376,7 @@
             <section class="config-section active" data-config-panel="overview">
               <div class="config-overview-grid">
                 <article class="dashboard-panel config-summary-card">
-                  <span class="config-summary-icon"><i class="fa-brands fa-discord" aria-hidden="true"></i></span>
+                  <span class="config-summary-icon"><i class="fa-solid fa-lock" aria-hidden="true"></i></span>
                   <div><small>Discord access</small><strong id="config-oauth-status">Checking</strong><p id="config-oauth-copy">Looking for OAuth configuration.</p></div>
                 </article>
                 <article class="dashboard-panel config-summary-card">
@@ -2530,8 +2549,17 @@
         </div>
       </section>
     </main>
-    <aside id="notification-center" class="notification-center" role="dialog" aria-modal="true" aria-labelledby="notification-center-title" hidden>
-      <button class="notification-backdrop" type="button" data-notification-close aria-label="Close notification center"></button>
+    <dialog id="channel-switcher" class="channel-switcher" aria-label="Jump to a channel">
+      <div class="switcher-search">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" role="combobox" aria-controls="channel-results" aria-expanded="true" aria-autocomplete="list" placeholder="Jump to a channel…" aria-label="Search dashboard channels" autocomplete="off" autofocus />
+        <button class="switcher-close" type="button" aria-label="Close channel search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+      </div>
+      <div id="channel-results" role="listbox" aria-label="Dashboard channels"></div>
+      <footer><span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>Enter</kbd> Open</span><span><kbd>Esc</kbd> Close</span></footer>
+    </dialog>
+    <aside id="notification-center" class="notification-center" role="dialog" aria-modal="true" aria-labelledby="notification-center-title" inert>
+      <button class="notification-backdrop" tabindex="-1" type="button" data-notification-close aria-label="Close notification center"></button>
       <section class="notification-drawer">
         <header>
           <div>

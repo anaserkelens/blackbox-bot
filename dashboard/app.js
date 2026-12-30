@@ -2,7 +2,13 @@ const loginView = document.querySelector('#login-view');
 const dashboardView = document.querySelector('#dashboard-view');
 const dashboardTopbar = document.querySelector('.topbar');
 const dashboardSidebar = document.querySelector('.dashboard-tabs');
-const dashboardServerRail = document.querySelector('.server-rail');
+const serverNavigation = document.getElementById('server-navigation');
+const navigationToggle = document.querySelector('.nav-toggle');
+const channelSelection = document.querySelector('.channel-selection');
+const compactScreen = window.matchMedia('(max-width: 1080px)');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const switcher = document.getElementById('channel-switcher');
+const quickSwitch = document.getElementById('quick-switch');
 const loginError = document.querySelector('#login-error');
 const discordLoginWrap = document.querySelector('#discord-login-wrap');
 const discordLoginButton = document.querySelector('#discord-login-button');
@@ -47,6 +53,9 @@ const activityStorageStatus = document.querySelector('#activity-storage-status')
 const refreshActivityButton = document.querySelector('#refresh-activity');
 const activityFilterButtons = [...document.querySelectorAll('.activity-filter')];
 const activityFeed = document.querySelector('#activity-feed');
+const activityScroller = document.querySelector('.ov-channel-scroll');
+const newActivityButton = document.querySelector('#new-activity');
+const activityClock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 const journalDate = document.querySelector('#journal-date');
 const memberSearchForm = document.querySelector('#member-search-form');
 const memberSearchInput = document.querySelector('#member-search');
@@ -610,6 +619,7 @@ const state = {
   discordChannelsError: '',
   health: null,
   activityItems: [],
+  activityView: null,
   activityStorage: null,
   activitySummary: null,
   activityType: '',
@@ -721,32 +731,55 @@ function bindEvents() {
   logoutButton.addEventListener('click', handleLogout);
   tabButtons.forEach((button) => button.addEventListener('click', () => handlePrimaryTabClick(button)));
   dashboardView.addEventListener('click', handleDashboardNavigationClick);
-  dashboardTopbar?.addEventListener('wheel', preventFixedDashboardScroll, { passive: false });
-  dashboardServerRail?.addEventListener('wheel', preventFixedDashboardScroll, { passive: false });
-  dashboardSidebar?.addEventListener('wheel', containDashboardSidebarScroll, { passive: false });
+  navigationToggle.addEventListener('click', () => setNavigationOpen(true));
+  document.querySelector('.nav-scrim').addEventListener('click', () => setNavigationOpen(false));
+  document.querySelector('.nav-close').addEventListener('click', () => setNavigationOpen(false));
+  compactScreen.addEventListener('change', () => {
+    setNavigationOpen(false);
+    positionChannelSelection(true);
+  });
+  setNavigationOpen(false);
+  new ResizeObserver(() => positionChannelSelection(true)).observe(dashboardSidebar);
+  const railObserver = new ResizeObserver(updateServerRailOverflow);
+  railObserver.observe(document.querySelector('.server-rail'));
+  railObserver.observe(document.querySelector('.server-rail-list'));
+  quickSwitch.addEventListener('click', () => openChannelSwitcher());
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) quickSwitch.querySelector('kbd').textContent = '⌘ K';
+  switcher.querySelector('.switcher-close').addEventListener('click', () => switcher.close());
+  switcher.addEventListener('click', (event) => {
+    if (event.target === switcher) switcher.close();
+  });
   window.addEventListener('popstate', handleDashboardPopState);
   notificationTrigger?.addEventListener('click', openNotificationCenter);
   notificationCloseButtons.forEach((button) => button.addEventListener('click', closeNotificationCenter));
   markNotificationsReadButton?.addEventListener('click', markAllNotificationsRead);
   notificationCenterList?.addEventListener('click', handleNotificationCenterClick);
   document.addEventListener('keydown', handleGlobalKeydown);
-  dashboardView.addEventListener('pointermove', updateDashboardGlow);
   refreshHealthButton.addEventListener('click', () => {
     loadDashboardHealth(true).catch((error) => setSendStatus(error.message, 'error'));
   });
   refreshActivityButton.addEventListener('click', () => {
     loadActivityFeed(true).catch((error) => setSendStatus(error.message, 'error'));
   });
+  newActivityButton.addEventListener('click', () => {
+    activityScroller.scrollTo({
+      top: activityScroller.scrollTop + activityFeed.getBoundingClientRect().top - activityScroller.getBoundingClientRect().top,
+      behavior: reducedMotion.matches ? 'instant' : 'smooth',
+    });
+  });
+  activityScroller.addEventListener('scroll', () => {
+    if (!newActivityButton.hidden && activityFeed.getBoundingClientRect().top >= activityScroller.getBoundingClientRect().top - 1) {
+      newActivityButton.hidden = true;
+    }
+  }, { passive: true });
   activityFilterButtons.forEach((button) => {
     button.addEventListener('click', () => selectActivityFilter(button.dataset.activityType));
   });
   memberSearchForm.addEventListener('submit', handleMemberSearch);
   document.querySelector('#channel-refresh')?.addEventListener('click', handleChannelRefresh);
   document.querySelector('#channel-search')?.addEventListener('submit', handleChannelSearch);
-  overviewCommandSearch?.addEventListener('focus', renderOverviewCommandPalette);
-  overviewCommandSearch?.addEventListener('input', renderOverviewCommandPalette);
-  overviewCommandSearch?.addEventListener('keydown', handleOverviewCommandKeydown);
-  overviewCommandPalette?.addEventListener('click', handleOverviewCommandClick);
+  bindChannelSearch(overviewCommandSearch, overviewCommandPalette);
+  bindChannelSearch(switcher.querySelector('input'), document.getElementById('channel-results'));
   document.addEventListener('pointerdown', handleOverviewCommandOutsideClick);
   memberSearchResults.addEventListener('click', handleMemberResultClick);
   analyticsRangeInput.addEventListener('change', () => {
@@ -952,37 +985,55 @@ function bindEvents() {
   });
 }
 
-function preventFixedDashboardScroll(event) {
-  if (
-    !window.matchMedia('(min-width: 1081px)').matches
-    || event.ctrlKey
-    || event.metaKey
-  ) {
-    return;
-  }
+function setNavigationOpen(open) {
+  const visible = compactScreen.matches && open;
+  const wasOpen = dashboardView.classList.contains('navigation-open');
+  dashboardView.classList.toggle('navigation-open', visible);
+  navigationToggle.setAttribute('aria-expanded', String(visible));
+  serverNavigation.inert = compactScreen.matches && !visible;
+  dashboardTopbar.inert = visible;
+  document.querySelector('.dashboard-layout').inert = visible;
 
-  event.preventDefault();
+  if (visible) {
+    closeOverviewCommandPalette();
+    positionChannelSelection(true);
+    serverNavigation.querySelector('.nav-close').focus({ preventScroll: true });
+  } else if (wasOpen && compactScreen.matches) {
+    navigationToggle.focus({ preventScroll: true });
+  }
 }
 
-function containDashboardSidebarScroll(event) {
-  if (
-    !window.matchMedia('(min-width: 1081px)').matches
-    || event.ctrlKey
-    || event.metaKey
-  ) {
-    return;
+function positionChannelSelection(instant = false) {
+  const active = dashboardSidebar.querySelector('[aria-selected="true"], button.is-current');
+  if (!active || !dashboardSidebar.clientHeight) return;
+  const top = active.offsetTop;
+  const bottom = top + active.offsetHeight;
+  const padding = 12;
+  const upper = dashboardSidebar.querySelector('.guild-header').offsetHeight + padding;
+  const lower = dashboardSidebar.clientHeight - parseFloat(getComputedStyle(dashboardSidebar).paddingBottom);
+  const scrollY = dashboardSidebar.scrollTop;
+  const target = top - scrollY < upper ? top - upper
+    : bottom - scrollY > lower ? bottom - lower : scrollY;
+  const snap = instant || reducedMotion.matches || Math.abs(target - scrollY) > dashboardSidebar.clientHeight;
+  if (target !== scrollY) {
+    dashboardSidebar.scrollTo({ top: target, behavior: snap ? 'instant' : 'smooth' });
   }
+  // The highlight lives inside the scrollable channel list, under the buttons.
+  channelSelection.style.transitionDuration = snap ? '0ms' : '';
+  channelSelection.style.height = active.offsetHeight + 'px';
+  channelSelection.style.transform = 'translateY(' + top + 'px)';
+  channelSelection.classList.add('placed');
+}
 
-  const sidebar = event.currentTarget;
-  const scrollingDown = event.deltaY > 0;
-  const scrollingUp = event.deltaY < 0;
-  const atTop = sidebar.scrollTop <= 0;
-  const atBottom = sidebar.scrollTop + sidebar.clientHeight >= sidebar.scrollHeight - 1;
-  const cannotScroll = sidebar.scrollHeight <= sidebar.clientHeight;
-
-  if (cannotScroll || (scrollingUp && atTop) || (scrollingDown && atBottom)) {
-    event.preventDefault();
-  }
+function animateChannelHeader() {
+  if (reducedMotion.matches) return;
+  document.querySelectorAll('#channel-header-icon, #channel-header-name, #channel-header-topic').forEach((item, index) => {
+    item.getAnimations().forEach((animation) => animation.cancel());
+    item.animate([
+      { opacity: 0.35, transform: index ? 'translateX(-5px)' : 'scale(.82)' },
+      { opacity: 1, transform: 'none' },
+    ], { duration: 180, delay: index * 14, fill: 'backwards', easing: 'cubic-bezier(.2,.8,.25,1)' });
+  });
 }
 
 async function checkApiStatus() {
@@ -3897,7 +3948,7 @@ function handleDashboardNavigationClick(event) {
   const createLauncher = event.target.closest('[data-create-launcher]');
 
   if (createLauncher && dashboardView.contains(createLauncher)) {
-    setActiveTab('messages');
+    openChannelSwitcher(true);
     return;
   }
 
@@ -3979,6 +4030,9 @@ function writeInterfacePreferences(patch) {
 }
 
 function showLogin() {
+  setNavigationOpen(false);
+  closeNotificationCenter();
+  switcher.close();
   const currentRoute = normalizeDashboardPath(window.location.pathname);
   const requestedPath = currentRoute && currentRoute !== '/login'
     ? currentRoute
@@ -4055,14 +4109,13 @@ function showDashboard(session) {
   renderSavedMessages();
   loadDiscordChannels().catch((error) => setSendStatus(error.message, 'error'));
   loadSavedMessages().catch((error) => setSendStatus(error.message, 'error'));
-  loadModerationCases(false).catch(() => {
+  if (getActiveTab() !== 'cases') loadModerationCases(false).catch(() => {
     state.overviewLoaded.cases = false;
   });
-  loadScheduledMailboxPosts(false).catch(() => {
+  if (!['overview', 'mailbox'].includes(getActiveTab())) loadScheduledMailboxPosts(false).catch(() => {
     state.overviewLoaded.scheduled = false;
   });
-  loadDashboardHealth(false).catch(() => null);
-  loadActivityFeed(false).catch(() => null);
+  if (getActiveTab() !== 'overview') loadDashboardHealth(false).catch(() => null);
   startDashboardNotifications();
   loadFeatureConfiguration(false).catch((error) => setSendStatus(error.message, 'error'));
 
@@ -4458,21 +4511,36 @@ function formatHealthUptime(seconds) {
 }
 
 async function loadActivityFeed(showNotification = false) {
-  const query = state.activityType ? `?type=${encodeURIComponent(state.activityType)}&limit=100` : '?limit=100';
+  const type = state.activityType;
+  const query = type ? `?type=${encodeURIComponent(type)}&limit=100` : '?limit=100';
   const result = await api(`/api/activity-feed${query}`);
+  if (state.activityType !== type) return;
 
-  state.activityItems = Array.isArray(result.items) ? result.items : [];
+  const items = Array.isArray(result.items) ? result.items : [];
+  const previous = state.activityView;
+  const day = new Date().toDateString();
+  const sameFilter = previous?.type === type;
+  const changed = !sameFilter || previous.day !== day || previous.identity !== state.botIdentity
+    || JSON.stringify(items) !== JSON.stringify(state.activityItems);
   state.activityStorage = result.storage || null;
   state.activitySummary = result.summary || null;
 
-  // The feed narrows when a filter is on; the rail should keep showing arrivals regardless,
-  // so it only refreshes from responses that actually contain join events.
-  if (!state.activityType || state.activityType === 'join') {
-    state.recentJoins = state.activityItems.filter((item) => item.type === 'join').slice(0, 8);
+  if (changed) {
+    const existing = sameFilter ? new Set(state.activityItems.map((item) => item.id)) : null;
+    state.activityItems = items;
+    state.activityView = { type, day, identity: state.botIdentity };
+    renderActivityFeed(existing);
+
+    // Narrowing the feed to another event type should leave the member rail intact.
+    if (!type || type === 'join') {
+      const joins = items.filter((item) => item.type === 'join').slice(0, 8);
+      if (!previous || JSON.stringify(joins) !== JSON.stringify(state.recentJoins)) {
+        state.recentJoins = joins;
+        renderOverviewRail();
+      }
+    }
   }
 
-  renderActivityFeed();
-  renderOverviewRail();
   renderOverviewSummary();
 
   if (showNotification) {
@@ -4480,13 +4548,24 @@ async function loadActivityFeed(showNotification = false) {
   }
 }
 
-function renderActivityFeed() {
+function renderActivityFeed(existing) {
+  // Keep the first visible message in place even across a new day divider.
+  const top = activityScroller.getBoundingClientRect().top;
+  const anchor = existing && activityFeed.getBoundingClientRect().top < top - 1
+    ? [...activityFeed.querySelectorAll('[data-activity-id]')].find((item) => item.getBoundingClientRect().bottom > top)
+    : null;
+  const anchorTop = anchor?.getBoundingClientRect().top;
+  let replacement;
+  if (!anchor) newActivityButton.hidden = true;
+  else if (!existing.has(state.activityItems[0]?.id)) newActivityButton.hidden = false;
+  if (!existing) activityScroller.scrollTop = 0;
   activityStorageStatus.classList.remove('ready', 'offline');
   activityStorageStatus.textContent = 'Live';
   activityStorageStatus.classList.add('ready');
   activityFeed.replaceChildren();
 
   if (state.activityItems.length === 0) {
+    newActivityButton.hidden = true;
     const filtered = Boolean(state.activityType);
 
     activityFeed.append(buildActivityEmptyMessage({
@@ -4524,6 +4603,9 @@ function renderActivityFeed() {
     const time = document.createElement('time');
 
     item.className = `activity-item ${activity.type}`;
+    item.dataset.activityId = activity.id;
+    if (activity.id === anchor?.dataset.activityId) replacement = item;
+    if (existing && !existing.has(activity.id) && !anchor) item.classList.add('is-new');
     avatar.className = 'activity-icon ov-bean-avatar';
     avatar.innerHTML = '<img alt=""><i aria-hidden="true"></i>';
     avatar.firstElementChild.src = state.botIdentity?.avatar || '/assets/bean-icon.png';
@@ -4538,13 +4620,16 @@ function renderActivityFeed() {
     title.textContent = activity.title;
     summary.textContent = activity.summary || activity.details?.[0] || 'Bean recorded this action.';
     time.dateTime = activity.createdAt;
-    time.textContent = formatDashboardCaseDateTime(activity.createdAt);
+    time.title = formatDashboardCaseDateTime(activity.createdAt);
+    time.textContent = dayKey ? activityClock.format(new Date(activity.createdAt)) : time.title;
     head.append(author, botTag, time);
     eventLine.append(eventIcon, title);
     copy.append(head, eventLine, summary);
     item.append(avatar, copy);
     activityFeed.append(item);
   }
+
+  if (replacement) activityScroller.scrollTop += replacement.getBoundingClientRect().top - anchorTop;
 }
 
 function buildActivityEmptyMessage({ title, body, action }) {
@@ -4682,7 +4767,7 @@ function renderOverviewRail() {
     overviewJoinsList.append(empty);
   }
 
-  joins.forEach((join, index) => {
+  joins.forEach((join) => {
     const row = document.createElement('div');
     const avatar = document.createElement('span');
     const copy = document.createElement('span');
@@ -4691,7 +4776,8 @@ function renderOverviewRail() {
     const label = join.memberName || join.title || 'Someone';
 
     row.className = 'ov-person';
-    avatar.className = `ov-avatar tone-${(index % 4) + 1}`;
+    const tone = String(join.memberId || label).slice(-1).charCodeAt(0) % 4;
+    avatar.className = `ov-avatar tone-${tone + 1}`;
     avatar.textContent = [...label][0] || '?';
     copy.className = 'ov-person-copy';
     name.textContent = label;
@@ -5109,7 +5195,8 @@ function renderAnalyticsGrowthChart(daily) {
     leave.style.height = `${day.leaves ? Math.max(7, day.leaves / maximum * 100) : 2}%`;
     join.title = `${day.date}: ${day.joins} joins`;
     leave.title = `${day.date}: ${day.leaves} leaves`;
-    label.textContent = index % labelInterval === 0 || index === daily.length - 1
+    const last = daily.length - 1;
+    label.textContent = index === last || (index % labelInterval === 0 && last - index >= labelInterval / 2)
       ? new Date(`${day.date}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' })
       : '';
     bars.append(join, leave);
@@ -5608,7 +5695,7 @@ async function loadCommunityGrowthProfile(memberId, scrollIntoView = false) {
 
   if (scrollIntoView && window.innerWidth < 1180) {
     growthProfileContent.closest('.growth-profile-panel')?.scrollIntoView({
-      behavior: 'smooth',
+      behavior: reducedMotion.matches ? 'instant' : 'smooth',
       block: 'start',
     });
   }
@@ -5841,6 +5928,7 @@ async function pollDashboardNotifications() {
   state.notificationCursor = result.generatedAt || new Date().toISOString();
 
   const incoming = result.notifications || [];
+  const seenBefore = state.seenNotifications.size;
 
   for (const notification of incoming) {
     if (state.seenNotifications.has(notification.id)) {
@@ -5861,6 +5949,7 @@ async function pollDashboardNotifications() {
   }
 
   state.notificationInitialLoad = false;
+  if (state.seenNotifications.size === seenBefore) return;
   state.notifications = state.notifications
     .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt))
     .slice(0, 100);
@@ -5918,21 +6007,25 @@ function getNotificationIcon(type) {
 }
 
 function openNotificationCenter() {
-  notificationCenter.hidden = false;
+  closeOverviewCommandPalette();
+  notificationCenter.inert = false;
+  dashboardView.inert = true;
   notificationTrigger.setAttribute('aria-expanded', 'true');
   document.body.classList.add('notification-center-open');
   renderNotificationCenter();
+  notificationCenter.querySelector('.notification-drawer [data-notification-close]').focus({ preventScroll: true });
 }
 
 function closeNotificationCenter() {
-  if (notificationCenter.hidden) {
+  if (notificationCenter.inert) {
     return;
   }
 
-  notificationCenter.hidden = true;
+  notificationCenter.inert = true;
+  dashboardView.inert = false;
   notificationTrigger.setAttribute('aria-expanded', 'false');
   document.body.classList.remove('notification-center-open');
-  notificationTrigger.focus();
+  notificationTrigger.focus({ preventScroll: true });
 }
 
 function handleNotificationCenterClick(event) {
@@ -5973,7 +6066,7 @@ function revealHealthErrors() {
   }
 
   window.requestAnimationFrame(() => {
-    healthErrorList.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    healthErrorList.scrollIntoView({ behavior: reducedMotion.matches ? 'instant' : 'smooth', block: 'center' });
     healthErrorList.classList.add('is-flagged');
     window.setTimeout(() => healthErrorList.classList.remove('is-flagged'), 1800);
   });
@@ -6307,6 +6400,23 @@ async function refreshServerRail() {
   }
 }
 
+// A short rail can show floating tooltips. A long rail needs to scroll inside
+// its column, so use the browser's tooltip outside the clipping boundary.
+function updateServerRailOverflow() {
+  const rail = document.querySelector('.server-rail');
+  if (!rail.clientHeight) return;
+  const overflow = rail.scrollHeight > rail.clientHeight + 1;
+  rail.classList.toggle('is-scrollable', overflow);
+  for (const control of rail.querySelectorAll('button, a')) {
+    if (overflow) control.title = control.getAttribute('aria-label');
+    else control.removeAttribute('title');
+  }
+  if (overflow) {
+    const active = rail.querySelector('.is-active');
+    if (active) rail.scrollTop = active.offsetTop - rail.clientHeight / 2;
+  }
+}
+
 function renderServerRail(session) {
   const list = document.getElementById('server-rail-list');
   list.replaceChildren(...(session.guilds || []).map((guild) => {
@@ -6337,7 +6447,10 @@ function renderServerRail(session) {
     tooltip.textContent = guild.name;
     button.append(tooltip);
     button.addEventListener('click', () => {
-      if (active) return;
+      if (active) {
+        setNavigationOpen(false);
+        return;
+      }
       if (hasProfileDraft() && !window.confirm(`Discard your unsaved profile changes for ${state.guildName} and switch servers?`)) return;
       window.sessionStorage.setItem(selectedGuildKey, guild.id);
       window.location.reload();
@@ -6361,6 +6474,14 @@ function setActiveTab(tab, options = {}) {
   const nextRoute = dashboardRouteByTab[nextTab];
   const historyMode = options.history || 'push';
 
+  const previousTab = dashboardView.dataset.activeTab;
+  if (dashboardView.classList.contains('navigation-open')) setNavigationOpen(false);
+  if (previousTab !== nextTab) {
+    closeActivePicker?.();
+    closeOverviewCommandPalette();
+    closeDetailDrawer('member');
+    closeDetailDrawer('case');
+  }
   dashboardView.dataset.activeTab = nextTab;
   writeInterfacePreferences({ activeTab: nextTab });
 
@@ -6406,6 +6527,11 @@ function setActiveTab(tab, options = {}) {
     button.toggleAttribute('aria-current', isSelected);
   });
 
+  if (previousTab !== nextTab) {
+    positionChannelSelection(!previousTab);
+    if (previousTab) animateChannelHeader();
+  }
+
   if (nextTab === 'bot' && !dashboardView.hidden) {
     refreshBotSettings().catch((error) => setSendStatus(error.message, 'error'));
   }
@@ -6447,7 +6573,7 @@ function setActiveTab(tab, options = {}) {
   }
 
   if (nextTab === 'members' && !dashboardView.hidden) {
-    window.setTimeout(() => memberSearchInput.focus(), 0);
+    if (!compactScreen.matches) memberSearchInput.focus({ preventScroll: true });
   }
 
   if (nextTab === 'analytics' && !dashboardView.hidden) {
@@ -6520,6 +6646,7 @@ function normalizeDashboardPath(value) {
 }
 
 function getDashboardTabLabel(tab) {
+  if (tab === 'bot') return 'Bean profile';
   return tabButtons.find((button) => button.dataset.tab === (workspaceGroupByTab[tab] || tab))
     ?.querySelector('.tab-label')?.textContent?.trim()
     || createNavList?.querySelector(`[data-tab-link="${tab}"] span`)?.textContent?.trim()
@@ -6570,9 +6697,7 @@ function renderChannelHeader(tab) {
     return;
   }
 
-  const navIcon = dashboardView
-    .querySelector(`.tab-button[data-tab="${tab}"] i, [data-tab-link="${tab}"] i`)
-    ?.className;
+  const navIcon = getChannelIcon(tab);
 
   header.querySelector('#channel-header-icon').className =
     `channel-header-icon ${navIcon || 'fa-solid fa-hashtag'}`;
@@ -6596,7 +6721,16 @@ function renderChannelHeader(tab) {
 }
 
 function handleChannelRefresh() {
-  getPanelRefreshButton(getActiveTab())?.click();
+  const button = getPanelRefreshButton(getActiveTab());
+  if (!button || button.disabled) return;
+  if (!reducedMotion.matches) {
+    const icon = document.querySelector('#channel-refresh i');
+    icon.getAnimations().forEach((animation) => animation.cancel());
+    icon.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], {
+      duration: 480, easing: 'cubic-bezier(.2,.7,.3,1)',
+    });
+  }
+  button.click();
 }
 
 function handleChannelSearch(event) {
@@ -6656,170 +6790,163 @@ function getChannelSearchConfig(tab) {
   return null;
 }
 
-let overviewCommandResults = [];
-let overviewCommandSelection = -1;
-
-function getOverviewCommandItems(query = '') {
-  const preferredTabs = ['messages', 'mailbox', 'live-embed', 'welcome-embed', 'cases', 'bean-protection', 'members', 'config'];
-  const panels = new Map(tabPanels.map((panel) => [panel.dataset.panel, panel]));
-  const tabs = query
-    ? [...panels.keys()].filter((tab) => tab !== 'overview')
-    : preferredTabs.filter((tab) => panels.has(tab));
-  const normalizedQuery = query.trim().toLowerCase();
-
-  return tabs.map((tab) => {
-    const navIcon = dashboardView.querySelector(
-      `.tab-button[data-tab="${tab}"] i, [data-tab-link="${tab}"] i`,
-    );
-    const label = getDashboardTabLabel(tab);
-    const description = dashboardTabTopics[tab] || 'Open this Bean workspace.';
-
-    return {
-      tab,
-      label,
-      description,
-      iconClass: navIcon?.className || 'fa-solid fa-hashtag',
-      searchText: `${label} ${description} ${tab}`.toLowerCase(),
-    };
-  }).filter((item) => !normalizedQuery || item.searchText.includes(normalizedQuery)).slice(0, 8);
+function getChannelIcon(tab) {
+  const icon = dashboardSidebar.querySelector(`[data-tab="${tab}"] i, [data-tab-link="${tab}"] i`);
+  return icon?.className || (tab === 'bot' ? 'fa-solid fa-robot' : 'fa-solid fa-hashtag');
 }
 
-function renderOverviewCommandPalette() {
-  if (!overviewCommandPalette || !overviewCommandSearch) {
-    return;
-  }
-
-  overviewCommandResults = getOverviewCommandItems(overviewCommandSearch.value);
-  overviewCommandSelection = overviewCommandResults.length ? 0 : -1;
-  overviewCommandPalette.replaceChildren();
-  overviewCommandPalette.hidden = false;
-  overviewCommandSearch.setAttribute('aria-expanded', 'true');
-
-  if (overviewCommandResults.length === 0) {
-    const empty = document.createElement('p');
-
-    empty.className = 'ov-command-empty';
-    empty.textContent = 'No Bean feature matches that search.';
-    overviewCommandPalette.append(empty);
-    return;
-  }
-
-  const heading = document.createElement('p');
-
-  heading.className = 'ov-command-heading';
-  heading.textContent = overviewCommandSearch.value.trim() ? 'Search results' : 'Jump to';
-  overviewCommandPalette.append(heading);
-
-  overviewCommandResults.forEach((item, index) => {
-    const button = document.createElement('button');
-    const icon = document.createElement('span');
-    const copy = document.createElement('span');
-    const label = document.createElement('strong');
-    const description = document.createElement('small');
-
-    button.type = 'button';
-    button.role = 'option';
-    button.dataset.commandIndex = String(index);
-    button.className = `ov-command-result${index === overviewCommandSelection ? ' is-selected' : ''}`;
-    button.setAttribute('aria-selected', String(index === overviewCommandSelection));
-    icon.className = 'ov-command-result-icon';
-    icon.innerHTML = `<i class="${item.iconClass}" aria-hidden="true"></i>`;
-    copy.className = 'ov-command-result-copy';
-    label.textContent = item.label;
-    description.textContent = item.description;
-    copy.append(label, description);
-    button.append(icon, copy);
-    overviewCommandPalette.append(button);
-  });
-}
-
-function handleOverviewCommandKeydown(event) {
-  if (event.key === 'Escape') {
-    closeOverviewCommandPalette();
-    return;
-  }
-
-  if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
-    return;
-  }
-
-  event.preventDefault();
-
-  if (overviewCommandPalette.hidden) {
-    renderOverviewCommandPalette();
-  }
-
-  if (event.key === 'Enter') {
-    openOverviewCommandResult(overviewCommandSelection < 0 ? 0 : overviewCommandSelection);
-    return;
-  }
-
-  const direction = event.key === 'ArrowDown' ? 1 : -1;
-  overviewCommandSelection = Math.max(
-    0,
-    Math.min(overviewCommandResults.length - 1, overviewCommandSelection + direction),
-  );
-  updateOverviewCommandSelection();
-}
-
-function handleOverviewCommandClick(event) {
-  const result = event.target.closest('[data-command-index]');
-
-  if (result) {
-    openOverviewCommandResult(Number(result.dataset.commandIndex));
-  }
-}
-
-function updateOverviewCommandSelection() {
-  overviewCommandPalette.querySelectorAll('[data-command-index]').forEach((button, index) => {
-    const selected = index === overviewCommandSelection;
-
-    button.classList.toggle('is-selected', selected);
-    button.setAttribute('aria-selected', String(selected));
-    if (selected) button.scrollIntoView({ block: 'nearest' });
-  });
-}
-
-function openOverviewCommandResult(index) {
-  const result = overviewCommandResults[index];
-
-  if (!result) {
-    return;
-  }
-
-  overviewCommandSearch.value = '';
+function openChannelSwitcher(create = false) {
+  if (!state.session || dashboardView.inert || dashboardView.hidden) return;
+  if (dashboardView.classList.contains('navigation-open')) setNavigationOpen(false);
   closeOverviewCommandPalette();
-  setActiveTab(result.tab);
+  closeActivePicker?.();
+  const search = switcher.querySelector('input');
+  switcher.dataset.mode = create ? 'create' : 'jump';
+  const label = create ? 'Create something' : 'Jump to a channel';
+  switcher.setAttribute('aria-label', label);
+  search.setAttribute('aria-label', label);
+  search.placeholder = create ? 'What would you like to create?' : 'Jump to a channel…';
+  search.value = '';
+  switcher.showModal();
+  search.focus({ preventScroll: true });
+  search.dispatchEvent(new Event('input'));
+}
+
+function getChannelResults(value, mode) {
+  const query = value.toLowerCase().trim().replace(/^#/, '');
+  const preferred = ['messages', 'mailbox', 'live-embed', 'welcome-embed', 'cases', 'bean-protection', 'members', 'config'];
+  const tabs = mode === 'inline' && !query ? preferred : Object.keys(dashboardRouteByTab);
+  const items = [];
+  for (const tab of tabs) {
+    if (dashboardPageLayouts[tab] === 'placeholder') continue;
+    if (mode === 'create' && dashboardPageLayouts[tab] !== 'composer') continue;
+    const label = getDashboardTabLabel(tab);
+    const description = dashboardTabTopics[tab] || '';
+    const title = label.toLowerCase();
+    if (query && ![title, description.toLowerCase(), tab].some((text) => text.includes(query))) continue;
+    const rank = title.startsWith(query) ? 0 : title.includes(query) ? 1 : 2;
+    items.push({ tab, label, description, rank });
+  }
+  items.sort((a, b) => a.rank - b.rank);
+  return mode === 'inline' ? items.slice(0, 8) : items;
+}
+
+function bindChannelSearch(input, list) {
+  const inline = list === overviewCommandPalette;
+  let results = [];
+  let selection = -1;
+
+  function select(index, scroll = true) {
+    if (!results.length) return;
+    selection = Math.max(0, Math.min(results.length - 1, index));
+    list.querySelectorAll('[data-command-index]').forEach((row, i) => {
+      row.classList.toggle('is-selected', i === selection);
+      row.setAttribute('aria-selected', String(i === selection));
+      if (i !== selection) return;
+      input.setAttribute('aria-activedescendant', row.id);
+      if (!scroll) return;
+      if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+      if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) {
+        list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+      }
+    });
+  }
+
+  function render() {
+    const mode = inline ? 'inline' : switcher.dataset.mode;
+    results = getChannelResults(input.value, mode);
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    input.removeAttribute('aria-activedescendant');
+    list.replaceChildren();
+    const heading = document.createElement('p');
+    heading.className = results.length ? 'ov-command-heading' : 'ov-command-empty';
+    heading.textContent = !results.length ? 'No matching channels'
+      : input.value.trim() ? 'Search results' : mode === 'create' ? 'Create' : inline ? 'Jump to' : state.guildName;
+    list.append(heading);
+    results.forEach(({ tab, label, description }, index) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.tabIndex = -1;
+      row.setAttribute('role', 'option');
+      row.id = list.id + '-' + tab;
+      row.dataset.commandIndex = String(index);
+      row.className = 'ov-command-result';
+      row.innerHTML = `<span class="ov-command-result-icon"><i class="${getChannelIcon(tab)}" aria-hidden="true"></i></span>
+        <span class="ov-command-result-copy"><strong>${escapeHtml(label)}</strong><small>${escapeHtml(description)}</small></span>`;
+      list.append(row);
+    });
+    list.scrollTop = 0;
+    select(0);
+  }
+
+  function choose(index) {
+    const result = results[index];
+    if (!result) return;
+    input.value = '';
+    if (inline) closeOverviewCommandPalette();
+    else switcher.close();
+    if (getActiveTab() !== result.tab) setActiveTab(result.tab);
+  }
+
+  if (inline) {
+    input.addEventListener('focus', render);
+    input.addEventListener('click', () => { if (list.hidden) render(); });
+    input.addEventListener('blur', closeOverviewCommandPalette);
+  }
+  input.addEventListener('input', render);
+  input.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (inline) closeOverviewCommandPalette();
+      else switcher.close();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
+    event.preventDefault();
+    if (list.hidden) render();
+    if (event.key === 'Enter') choose(selection);
+    else select(selection + (event.key === 'ArrowDown' ? 1 : -1));
+  });
+  list.addEventListener('mousedown', (event) => event.preventDefault());
+  list.addEventListener('pointermove', (event) => {
+    const row = event.target.closest('[data-command-index]');
+    if (row && event.pointerType === 'mouse' && Number(row.dataset.commandIndex) !== selection) {
+      select(Number(row.dataset.commandIndex), false);
+    }
+  });
+  list.addEventListener('click', (event) => {
+    const row = event.target.closest('[data-command-index]');
+    if (row) choose(Number(row.dataset.commandIndex));
+  });
 }
 
 function closeOverviewCommandPalette() {
-  if (!overviewCommandPalette || !overviewCommandSearch) {
-    return;
-  }
-
   overviewCommandPalette.hidden = true;
   overviewCommandSearch.setAttribute('aria-expanded', 'false');
-  overviewCommandSelection = -1;
+  overviewCommandSearch.removeAttribute('aria-activedescendant');
 }
 
 function handleOverviewCommandOutsideClick(event) {
-  if (!event.target.closest('.ov-command-bar')) {
-    closeOverviewCommandPalette();
-  }
+  if (!event.target.closest('.ov-command-bar')) closeOverviewCommandPalette();
 }
 
 function handleGlobalKeydown(event) {
-  if (event.key === 'Escape' && notificationCenter?.hidden === false) {
+  if (event.defaultPrevented || event.isComposing || dashboardView.hidden) return;
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.altKey) {
     event.preventDefault();
-    closeNotificationCenter();
+    if (switcher.open) switcher.close();
+    else openChannelSwitcher();
+    return;
   }
-}
-
-function updateDashboardGlow(event) {
-  const bounds = dashboardView.getBoundingClientRect();
-
-  dashboardView.style.setProperty('--pointer-x', `${event.clientX - bounds.left}px`);
-  dashboardView.style.setProperty('--pointer-y', `${event.clientY - bounds.top}px`);
+  if (event.key !== 'Escape' || switcher.open) return;
+  if (!notificationCenter.inert) closeNotificationCenter();
+  else if (dashboardView.classList.contains('navigation-open')) setNavigationOpen(false);
+  else if (compactScreen.matches) {
+    closeDetailDrawer('case');
+    closeDetailDrawer('member');
+  }
 }
 
 function escapeHtml(value) {
