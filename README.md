@@ -114,7 +114,7 @@ https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&permissions=412605
 
 4. Deploy. Railway will run `npm start` from `railway.toml`.
 
-Slash commands are synced to every server Bean has joined on startup, and immediately when Bean joins another server. Keep `AUTO_REGISTER_COMMANDS=true` for this behavior. The manual `deploy:commands` script still targets `DISCORD_GUILD_ID` when supplied, or global commands otherwise.
+Slash commands are synced to every server Bean has joined on startup, and immediately when Bean joins another server. Keep `AUTO_REGISTER_COMMANDS=true` for this behavior. Manual registration with `npm run deploy:commands` requires `DISCORD_GUILD_ID` and targets only that server. An empty server list skips registration.
 
 ### Using Bean in multiple servers
 
@@ -124,7 +124,7 @@ Slash commands are synced to every server Bean has joined on startup, and immedi
 
 The same Railway URL serves all servers. Server settings, messages, logs, cases, protection, growth, reaction roles, temporary voice rooms, and scheduled posts are isolated. New server files live under `guilds/<server-id>/` next to the corresponding configured storage file or on the Railway volume. Keep the persistent Railway volume attached. Do not replace the original server ID with the second server's ID.
 
-Discord login checks access separately for each server: Bean’s owner can manage all joined servers; other users need server ownership, Administrator/Manage Server permission, or a configured dashboard role in that server. Server selection is saved per browser tab. Bean's avatar, profile and presence remain shared, and only Bean’s owner can change them.
+Discord sign-in checks access separately for each server. Bean's owner can manage every joined server. Other users need server ownership, Administrator, Manage Server, or a configured dashboard role in that server. Server selection is saved per browser tab. The authenticated API requires `X-Bean-Guild-Id` for server data and edits. The initial `GET /api/session` can select an accessible server when the header is absent.
 
 Installation uses Discord's [bot authorization flow](https://docs.discord.com/developers/topics/oauth2#bot-authorization-flow). No second bot token, Railway service, or OAuth callback URL is needed.
 
@@ -140,8 +140,11 @@ All audit messages use Discord Components V2 containers with timestamps, referen
 | Entry log | `1520858940617785565` | Joins, leaves, and optional blocked invite-link moderation |
 | Signal log | `1520859015905546380` | Message edits, deletes, bulk deletes, attachments, and transcript excerpts |
 | Line log | `1520915998092558527` | Voice joins, moves, leaves, session duration, mute/deafen, camera, and streaming changes |
-| Operation log | `1520916058272170185` | Bot startup, scheduled events, RSVPs, and ticket creation/closure |
+| Operation log | `1520916058272170185` | Bot startup, scheduled events, RSVPs, dashboard changes and publishing |
+| Ticket log | `1520916058272170185` | Ticket creation, closure reasons and transcripts |
 | System log | `1520859053012811876` | Channel creation/deletion/configuration, permission overwrites, role changes, member role assignments, nicknames, and user profiles |
+
+Choose a private **Ticket log** channel under **Audit logging** for each server. The original server defaults to the operation log channel until you change it. Other servers start with no ticket log. Clearing this setting stops ticket records and transcripts from being posted. Bean invites members of the selected server's **Staff role** to private ticket threads.
 
 `/warn member:<user> reason:<text>` sends the member a formal warning by DM and records the complete case in `#case-files`. If DMs are closed, the failed delivery is recorded in the case.
 
@@ -238,7 +241,7 @@ The Mailbox tab builds Components v2 posts for updates, news, announcements, and
 
 The Messages, Mailbox, Creator Notifications, and Welcome builders load their destination selectors from Discord. Only server channels the bot can view and send messages in are listed, grouped by Discord category. A previously saved channel that is deleted or no longer accessible remains visible as unavailable until another destination is selected.
 
-The Scheduled Mailbox queue is stored at `RAILWAY_VOLUME_MOUNT_PATH/scheduled-mailbox.json` when a Railway volume is attached. Set `MAILBOX_SCHEDULE_PATH` to override its location. The queue and its controls exist only in the dashboard; no scheduling slash command is registered.
+The original server's Scheduled Mailbox queue is stored at `RAILWAY_VOLUME_MOUNT_PATH/scheduled-mailbox.json` when a Railway volume is attached. Set `MAILBOX_SCHEDULE_PATH` to override its location. Additional servers use `guilds/<server-id>/scheduled-mailbox.json` beside that file. Manage the queue in the dashboard. If a queue cannot be read, Bean reports the error in that server's health panel and retries on subsequent checks. A failed operation log entry does not cause a delivered post to be sent again.
 
 The Overview tab includes a Bot Health panel for deployment uptime, Discord gateway latency, API availability, persistent-storage state, and errors captured during the current deployment. Beside it, the Activity Feed combines recent joins and departures, moderation activity, Mailbox publications, and temporary-room changes. Its newest 2,000 entries use `RAILWAY_VOLUME_MOUNT_PATH/activity-feed.json` when a Railway volume is attached, or `DASHBOARD_ACTIVITY_PATH` when overridden. These views are authenticated dashboard features and do not add public Discord commands.
 
@@ -248,11 +251,17 @@ The Analytics tab provides 7, 30, and 90-day views of joins and leaves, voice-ch
 
 While the authenticated dashboard is open, it checks every ten seconds for new moderation cases, failed Scheduled Mailbox posts, captured bot errors, and unusual join activity. Five or more joins within five minutes trigger a join-spike notification. These cozy notification cards appear without refreshing and link directly to the relevant Dashboard workspace.
 
-The dashboard Bot tab can update the bot's avatar, banner, bio, and presence. The Presence panel can add or remove activity texts and set the rotation interval. Saving restarts the rotation immediately and stores the complete presence configuration in `data/presence.json` locally. On Railway, it automatically uses `RAILWAY_VOLUME_MOUNT_PATH/presence.json` when a volume is attached; you can override the file with `DASHBOARD_PRESENCE_PATH`. The `PRESENCE_TEXTS`, `PRESENCE_ROTATION_SECONDS`, and legacy `PRESENCE_TEXT` variables provide defaults until dashboard settings have been saved.
+### Bean's server profile
 
-The browser also keeps a presence backup after every successful save. If a Railway redeploy starts without a server-side `presence.json`, opening the dashboard from that browser automatically restores and reapplies the last rotation. An attached Railway volume is still required for unattended persistence before anyone opens the dashboard.
+Select the server in the sidebar and open **Settings → Bean profile**. Bean's owner can change the nickname, avatar, banner and bio for that server. Bean needs **Change Nickname** in the server to change its nickname. Discord keeps the account username and tag across servers.
 
-Saved dashboard messages are shared server-side while the bot is running. On Railway, attach a persistent volume if you want them to survive redeploys. When a Railway volume is attached, the bot automatically stores saved messages at `RAILWAY_VOLUME_MOUNT_PATH/saved-messages.json`; you can override that with `DASHBOARD_SAVED_MESSAGES_PATH`.
+- Use the reset button beside one field to restore that field alone. **Reset server profile** restores all four in the selected server.
+- Clearing the nickname or bio previews the account value before you save. Unsaved changes stay in the current tab while you visit other dashboard pages. Switching servers or using the profile's **Refresh** button prompts you before discarding a draft.
+- Image resets upload the bundled blue Bean avatar and banner to that server. This works even if a previous dashboard version overwrote the account artwork. Other servers continue to show their own overrides or the current Discord account images.
+- Resetting the name or bio removes the server override. The preview uses the last successful server bio stored in `server-profile-<server-id>.json` beside the dashboard settings, since discord.js does not return the bio on a guild member. Keep that folder on a persistent volume.
+- Discord has one live presence for the bot. The existing rotation still loads at startup from `DASHBOARD_PRESENCE_PATH`, the Railway volume, or the local presence file. The deployment uses `PRESENCE_TEXTS`, `PRESENCE_ROTATION_SECONDS` and `PRESENCE_TEXT` as defaults. The dashboard cannot change or automatically restore presence.
+
+Saved dashboard messages are shared only within their server. On Railway, attach a persistent volume if you want them to survive redeploys. When a Railway volume is attached, the bot automatically stores saved messages at `RAILWAY_VOLUME_MOUNT_PATH/saved-messages.json`; you can override that with `DASHBOARD_SAVED_MESSAGES_PATH`.
 
 The dashboard also keeps a browser backup after each successful save. If Railway starts with an empty store, opening a browser that still has that backup can repopulate the shared store.
 

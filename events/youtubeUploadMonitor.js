@@ -7,7 +7,7 @@ const {
   runYouTubeUploadCheck,
 } = require('../utils/youtubeUploadMonitor');
 
-let checkInProgress = false;
+const checksInProgress = new Set();
 const recentFeedErrors = new Map();
 
 function setup(client) {
@@ -32,11 +32,12 @@ function setup(client) {
 }
 
 async function checkForUploads(client) {
-  if (checkInProgress || !config.youtubeMonitor.enabled) {
+  const guildId = config.guildId;
+  if (checksInProgress.has(guildId) || !config.youtubeMonitor.enabled) {
     return;
   }
 
-  checkInProgress = true;
+  checksInProgress.add(guildId);
 
   try {
     const result = await runYouTubeUploadCheck(client, config);
@@ -54,21 +55,23 @@ async function checkForUploads(client) {
     }
 
     for (const source of result.checkedSources) {
-      if (recentFeedErrors.has(source.channelId)) {
+      const key = guildId + ':' + source.channelId;
+      if (recentFeedErrors.has(key)) {
         console.log(`YouTube feed recovered for ${source.displayName} (${source.channelId}).`);
-        recentFeedErrors.delete(source.channelId);
+        recentFeedErrors.delete(key);
       }
     }
 
     for (const error of result.errors) {
       const signature = `${error.channelId}:${error.message}`;
-      const previousError = recentFeedErrors.get(error.channelId);
+      const key = guildId + ':' + error.channelId;
+      const previousError = recentFeedErrors.get(key);
 
       if (previousError === signature) {
         continue;
       }
 
-      recentFeedErrors.set(error.channelId, signature);
+      recentFeedErrors.set(key, signature);
       console.error(
         `YouTube feed check failed for ${error.displayName} (${error.channelId}): ${error.message}`,
       );
@@ -76,7 +79,7 @@ async function checkForUploads(client) {
   } catch (error) {
     console.error('Error checking YouTube uploads:', error);
   } finally {
-    checkInProgress = false;
+    checksInProgress.delete(guildId);
   }
 }
 

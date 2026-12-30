@@ -14,6 +14,9 @@ const { createDefaultWelcomeEmbedSettings } = require('../utils/welcomeEmbedSett
 const { startDashboard } = require('../utils/dashboardServer');
 const { syncCommandsForClient } = require('../utils/syncCommands');
 const { runMailboxSchedulerTick, createScheduledMailboxPost } = require('../utils/mailboxScheduler');
+const { recordBotError } = require('../utils/telemetry');
+const { getActivityFeed, recordActivity } = require('../utils/activityFeed');
+const { fetchGuildChannel } = require('../utils/channels');
 
 const first = '111111111111111111';
 const second = '222222222222222222';
@@ -61,9 +64,14 @@ test('multiple servers isolate settings, events, background jobs, dashboard acce
   assert.equal(other.roles.staff, null);
   assert.equal(other.dashboard.features.youtubeMonitor, false);
   assert.equal(createDefaultWelcomeEmbedSettings(other).channelId, '');
-  assert.equal(other.dashboard.presencePath, config.dashboard.presencePath);
+  assert.equal(other.dashboard.presencePath, undefined);
+  assert.equal(other.streamMonitor.featuredUserId, '');
+  assert.equal(other.youtubeMonitor.featuredUserId, '');
   assert.notEqual(other.dashboard.settingsPath, config.dashboard.settingsPath);
   assert.ok(other.dashboard.settingsPath.includes(path.join('guilds', second)));
+  for (const key of Object.keys(config.dashboard).filter((key) => key.endsWith('Path') && key !== 'presencePath' && key !== 'railwayVolumeMountPath')) {
+    assert.ok(other.dashboard[key].includes(path.join('guilds', second)), key);
+  }
 
   await Promise.all([first, second].map((id) => runWithGuild(id, async () => {
     await new Promise((resolve) => setTimeout(resolve, id === first ? 12 : 1));
@@ -81,13 +89,28 @@ test('multiple servers isolate settings, events, background jobs, dashboard acce
     await createScheduledMailboxPost(config, { scheduledAt: new Date(Date.now() + 10000).toISOString(),
       channelId: config.channels.mailbox, payload: { blocks: [{ type: 'text', content: 'Hello' }] } });
   });
-  await forEachGuild(client, () => runMailboxSchedulerTick(client, config, new Date(Date.now() + 20000)));
-  assert.deepEqual(sent, [first, second]);
+  await Promise.all([first, second].map((id) => runWithGuild(id, () =>
+    runMailboxSchedulerTick(client, config, new Date(Date.now() + 20000)))));
+  assert.deepEqual([...sent].sort(), [first, second]);
+  await runWithGuild(second, async () => {
+    const wrongChannel = '111111111111111112';
+    assert.equal(await fetchGuildChannel(client, wrongChannel, config.guildId), null);
+    // Simulate an existing schedule saved before the server check was added.
+    await createScheduledMailboxPost(config, { scheduledAt: new Date(Date.now() + 10000).toISOString(),
+      channelId: wrongChannel, payload: { blocks: [{ type: 'text', content: 'Do not publish' }] } });
+    const result = await runMailboxSchedulerTick(client, config, new Date(Date.now() + 20000));
+    assert.equal(result[0].status, 'failed');
+    assert.equal(sent.length, 2);
+    assert.equal(await recordActivity(config, { guildId: first, type: 'join', title: 'Foreign join' }), null);
+    assert.ok(!(await getActivityFeed(config)).some((item) => item.title === 'Foreign join'));
+  });
   const visited = [];
   await assert.rejects(forEachGuild(client, (guild) => { visited.push(guild.id); if (guild.id === first) throw new Error('first unavailable'); }));
   assert.deepEqual(visited, [first, second]);
   const emitter = new EventEmitter(); emitter.guilds = client.guilds;
   installGuildEventContext(emitter);
+  emitter.once('clientReady', () => assert.equal(config.dashboard.presencePath, path.join(root, 'presencePath.json')));
+  runWithGuild(second, () => emitter.emit('clientReady', emitter));
   const events = [];
   emitter.on('messageCreate', async () => { await Promise.resolve(); events.push(config.guildId); });
   emitter.on('messageDeleteBulk', () => events.push(config.guildId));
@@ -100,6 +123,10 @@ test('multiple servers isolate settings, events, background jobs, dashboard acce
   await syncCommandsForClient({ ...client, commands: new Map([['ping', { data: { name: 'ping' } }]]),
     application: { commands: { set: async (body, id) => registered.push(id) } } });
   assert.deepEqual(registered, [first, second]);
+  const emptySync = await syncCommandsForClient({
+    guilds: { cache: new Map() }, commands: new Map(), application: { commands: { set: () => assert.fail('Global command edit') } },
+  });
+  assert.equal(emptySync.count, 0);
   config.autoRegisterCommands = true;
   await require('../events/guildCreate').execute(guilds.get(second), {
     commands: new Map([['ping', { data: { name: 'ping' } }]]),
@@ -119,6 +146,35 @@ test('multiple servers isolate settings, events, background jobs, dashboard acce
   const session = await request('/api/session', { headers });
   assert.equal(session.status, 200); assert.equal(session.data.guildId, second);
   assert.deepEqual(session.data.guilds.map((g) => g.id), [first, second]);
+  assert.equal(session.data.permissions.editBotProfile, true);
+  const firstHeaders = { ...headers, 'X-Bean-Guild-Id': first };
+  const missingServer = await request('/api/configuration', {
+    method: 'PUT', headers: { Authorization: headers.Authorization }, body: '{}',
+  });
+  assert.equal(missingServer.status, 400);
+  const conflictingServer = await request('/api/configuration', {
+    method: 'PUT', headers, body: JSON.stringify({ guildId: first, settings: {} }),
+  });
+  assert.equal(conflictingServer.status, 400);
+  const foreignRole = await request('/api/configuration', {
+    method: 'PUT', headers, body: JSON.stringify({ settings: { roles: { staff: '111111111111111119' } } }),
+  });
+  assert.equal(foreignRole.status, 400);
+  const foreignCreator = await request('/api/stream-embed', {
+    method: 'PUT', headers, body: JSON.stringify({ settings: { delivery: { mode: 'featured_only', featuredUserId: staff } } }),
+  });
+  assert.equal(foreignCreator.status, 400);
+  assert.match(foreignCreator.data.error, /selected server/);
+  runWithGuild(first, () => recordBotError('Original server', new Error('Private error')));
+  const [firstHealth, secondHealth] = await Promise.all([
+    request('/api/dashboard-health', { headers: firstHeaders }), request('/api/dashboard-health', { headers }),
+  ]);
+  assert.ok(firstHealth.data.errors.some((entry) => entry.message.includes('Private error')));
+  assert.ok(!secondHealth.data.errors.some((entry) => entry.message.includes('Private error')));
+  assert.ok(!firstHealth.data.errors.some((entry) => entry.source.includes('Do not publish')));
+  assert.ok(!secondHealth.data.storage.some((entry) => entry.name === 'Presence'));
+  assert.equal((await request('/api/stream-embed', { headers })).data.settings.delivery.featuredUserId, '');
+  assert.equal((await request('/api/youtube-embed', { headers })).data.settings.sources[0].discordUserId, '');
   const configuration = await request('/api/configuration', { headers });
   assert.equal(configuration.status, 200);
   assert.equal(configuration.data.settings.channels.mailbox, '222222222222222223');
@@ -181,6 +237,10 @@ test('multiple servers isolate settings, events, background jobs, dashboard acce
   assert.equal((await request('/api/session', { headers: staffHeaders })).status, 200);
   assert.equal((await request('/api/session', { headers: { ...staffHeaders, 'X-Bean-Guild-Id': second } })).status, 403);
   assert.equal((await request('/api/bot/presence', { method: 'POST', headers: staffHeaders, body: '{}' })).status, 403);
+  assert.equal((await request('/api/session', { headers: staffHeaders })).data.permissions.editBotProfile, false);
+  for (const field of ['nickname', 'avatar', 'banner', 'bio', 'reset']) {
+    assert.equal((await request('/api/bot/' + field, { method: 'POST', headers: staffHeaders, body: '{}' })).status, 403);
+  }
   staffAllowed = false;
   assert.equal((await request('/api/session', { headers: staffHeaders })).status, 403);
 });

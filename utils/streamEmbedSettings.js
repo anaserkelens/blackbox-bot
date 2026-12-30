@@ -8,7 +8,7 @@ function createDefaultStreamEmbedSettings(config) {
   return {
     channelId: config.channels.streamAnnouncements || '',
     delivery: {
-      mode: 'featured_with_role',
+      mode: config.streamMonitor.featuredUserId ? 'featured_with_role' : 'role_only',
       featuredUserId: config.streamMonitor.featuredUserId || '',
     },
     content: '',

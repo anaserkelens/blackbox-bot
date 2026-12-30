@@ -7420,15 +7420,21 @@ button.is-feature-disabled {
 /* ---------- 28. Bot settings ---------- */
 .bot-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
   gap: 1.2rem;
   align-items: start;
+}
+
+@media (max-width: 960px) {
+  .bot-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .bot-settings-card {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .bot-card-heading h2 {
@@ -7441,7 +7447,7 @@ button.is-feature-disabled {
   overflow: hidden;
   background: var(--well);
   border: 1px dashed var(--line-strong);
-  min-height: 110px;
+  aspect-ratio: 2.8;
   display: grid;
   place-items: center;
 }
@@ -7480,85 +7486,54 @@ button.is-feature-disabled {
   font-size: 1.05rem;
 }
 
-.bot-upload-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
+.bot-avatar-row .muted {
+  display: block;
+  font-size: 0.8rem;
 }
 
-.bot-upload-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 0.8rem;
-  flex-wrap: wrap;
+#bot-profile-bio {
+  white-space: pre-wrap;
+  margin: 0;
 }
 
-.bot-upload-row .field {
-  flex: 1;
-  min-width: 180px;
-}
-
+.bot-reset-panel,
+.bot-upload-row,
 .bot-bio-form {
   display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-}
-
-.bot-bio-input {
-  min-height: 120px;
-}
-
-.bot-presence-panel {
-  grid-column: 1 / -1;
-}
-
-.bot-presence-form {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 1rem;
-  align-items: end;
-}
-
-.presence-activities {
-  grid-column: 1 / -1;
-  border-top: 1px dashed var(--line-strong);
-  padding-top: 1.1rem;
-}
-
-.presence-activities-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
   flex-wrap: wrap;
-  margin-bottom: 0.9rem;
+  align-items: flex-end;
+  gap: 0.7rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
 }
 
-.presence-activity-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-}
+.bot-reset-panel p { margin: 0; }
+.bot-upload-row .field { flex: 1 1 210px; min-width: 0; }
+.bot-upload-row small, .bot-bio-form .field { flex-basis: 100%; }
+.bot-upload-row input { min-width: 0; max-width: 100%; }
+.bot-bio-input { min-height: 108px; }
 
-.presence-activity-row {
+.bot-edit-actions {
   display: flex;
-  gap: 0.6rem;
   align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-left: auto;
 }
 
-.presence-activity-row .remove {
-  flex: none;
-}
+.bot-bio-form .bot-edit-actions { width: 100%; }
+#bot-bio-count { margin-right: auto; }
+.bot-edit-actions img { width: 20px; height: 20px; border-radius: 50%; }
+.bot-edit-actions [data-reset-profile="banner"] img { width: 38px; border-radius: 4px; }
+.bot-avatar-row > div { min-width: 0; }
+.bot-avatar-preview { flex: none; object-fit: cover; }
 
-.presence-activity-empty {
-  padding: 1rem 0.4rem;
-  color: var(--text-faint);
-  font-size: 0.84rem;
-  font-family: var(--font-display);
-}
-
-.bot-presence-form .action-row {
-  grid-column: 1 / -1;
+@media (max-width: 540px) {
+  .bot-edit-actions { width: 100%; gap: 6px; }
+  .bot-settings-card .bot-edit-actions button { padding-inline: 12px; }
+  .bot-edit-actions [data-reset-profile="banner"] img { width: 30px; }
+  .bot-upload-row .field { flex-basis: 100%; }
 }
 
 /* ---------- 29. Bean Protection ---------- */
@@ -9949,7 +9924,7 @@ button.growth-search-result span {
   gap: 20px;
 }
 
-.tab-panel[data-page-layout='settings'] :is(.feature-detail-card, .feature-requirements-card, .feature-note-card, .protection-settings-card, .protection-native-card, .protection-incidents-card, .voice-room-settings, .voice-room-guide, .voice-room-list-panel, .reaction-role-builder, .reaction-role-guide, .reaction-role-list-panel, .bot-settings-card, .bot-presence-panel) {
+.tab-panel[data-page-layout='settings'] :is(.feature-detail-card, .feature-requirements-card, .feature-note-card, .protection-settings-card, .protection-native-card, .protection-incidents-card, .voice-room-settings, .voice-room-guide, .voice-room-list-panel, .reaction-role-builder, .reaction-role-guide, .reaction-role-list-panel, .bot-settings-card) {
   padding: 18px 20px;
   border: 1px solid var(--line);
   border-radius: 6px;

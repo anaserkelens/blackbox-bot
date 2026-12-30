@@ -1,3 +1,4 @@
+const { fetchGuildChannel } = require('../utils/channels');
 const { Events } = require('discord.js');
 
 const { config } = require('../utils/config');
@@ -63,7 +64,7 @@ module.exports = {
 async function sendWelcomeMessage(member, client) {
   const settings = await loadWelcomeEmbedSettings(config);
   const channelId = settings.channelId || config.channels.welcome;
-  const channel = await client.channels.fetch(channelId);
+  const channel = await fetchGuildChannel(client, channelId, member.guild.id);
 
   if (!channel?.isSendable()) {
     throw new Error(`Welcome channel ${channelId} was not found or is not sendable.`);

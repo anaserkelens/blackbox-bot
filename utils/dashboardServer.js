@@ -19,6 +19,7 @@ const {
   syncNativeAutoModerationRules,
 } = require('./beanProtection');
 const { config } = require('./config');
+const { fetchGuildChannel } = require('./channels');
 const { validateJoinRole } = require('./joinRole');
 const { sendDashboardMessage } = require('./dashboardPublisher');
 const { runWithGuild } = require('./guildContext');
@@ -57,12 +58,7 @@ const {
   revokeModerationCase,
   updateModerationCaseReason,
 } = require('./moderationCases');
-const { getPresenceState, updatePresenceRotation } = require('./presenceManager');
-const {
-  getPresenceSettingsStorageStatus,
-  normalizePresenceSettings,
-  savePresenceSettings,
-} = require('./presenceSettings');
+const { getSessionBotIdentity, getServerProfile, updateServerProfile, getProfileStorageInfo } = require('./serverProfile');
 const {
   createScheduledMailboxPost,
   deleteScheduledMailboxPost,
@@ -142,8 +138,7 @@ const sessionCookieName = 'bean_dashboard';
 const oauthStateCookieName = 'bean_dashboard_oauth_state';
 const oauthSessions = new Map();
 const oauthStates = new Map();
-let featureChannelMigrationPromise = Promise.resolve();
-let featureChannelMigrationError = null;
+const featureChannelMigrations = new Map();
 
 function startDashboard(client) {
   if (!config.dashboard.enabled) {
@@ -156,12 +151,7 @@ function startDashboard(client) {
     return null;
   }
 
-  featureChannelMigrationError = null;
-  featureChannelMigrationPromise = ensureFeatureChannelSettings()
-    .catch((error) => {
-      featureChannelMigrationError = error;
-      console.error('Failed to migrate feature-owned channel settings:', error);
-    });
+  if (config.guildId) migrateFeatureChannels();
 
   logSavedMessagesStorage();
   logStreamEmbedStorage();
@@ -308,18 +298,16 @@ async function handleRequest(client, request, response) {
   const originalSession = getAuthenticatedSession(request);
   if (!originalSession) return sendJson(response, 401, { error: 'Not authenticated.' });
   const requestedId = request.headers['x-bean-guild-id'];
+  if (!requestedId && pathname !== '/api/session') {
+    return sendJson(response, 400, { error: 'Select a server before using the dashboard.' });
+  }
   let accessible;
   if (pathname === '/api/session' && !requestedId) accessible = await getAccessibleDashboardGuilds(client, originalSession);
-  const guildId = requestedId || accessible?.find((g) => g.id === config.guildId)?.id
-    || accessible?.[0]?.id || config.guildId || client.guilds.cache.values().next().value?.id;
+  const guildId = requestedId || accessible?.find((g) => g.id === config.guildId)?.id || accessible?.[0]?.id;
   const guild = client.guilds.cache.get(guildId);
   const role = guild && await getGuildDashboardRole(guild, originalSession);
   if (!role) return sendJson(response, 403, { error: 'You do not have dashboard access to this server.' });
   request.dashboardSession = { ...originalSession, user: { ...originalSession.user, role } };
-  if (pathname.startsWith('/api/bot/') && originalSession.user.id !== config.ownerUserId
-      && originalSession.user.authMode !== 'password') {
-    return sendJson(response, 403, { error: 'Only the Bean owner can change the shared bot profile.' });
-  }
   if (pathname === '/api/session') {
     request.dashboardGuilds = accessible || await getAccessibleDashboardGuilds(client, originalSession);
   }
@@ -364,15 +352,11 @@ async function handleScopedRequest(client, request, response) {
 
   if (request.method === 'GET' && url.pathname === '/api/ping') {
     const discordOauthStatus = getDiscordOauthStatus();
-    const guildSummary = getDashboardGuildSummary(client);
 
     sendJson(response, 200, {
       ok: true,
       botReady: client.isReady(),
       tag: client.user?.tag || null,
-      guildName: guildSummary.name,
-      guildMemberCount: guildSummary.memberCount,
-      guildIconUrl: guildSummary.iconUrl,
       discordOauthEnabled: discordOauthStatus.enabled,
       discordOauthStatus,
     });
@@ -444,7 +428,10 @@ async function handleScopedRequest(client, request, response) {
         ok: true,
         botReady: client.isReady(),
         tag: client.user?.tag || null,
-        guildName: getDashboardGuildName(client),
+        botIdentity: await getSessionBotIdentity(client, request.dashboardGuild),
+        guildName: request.dashboardGuild.name,
+        guildMemberCount: request.dashboardGuild.memberCount,
+        guildIconUrl: request.dashboardGuild.iconURL?.({ size: 128 }) || null,
         guildId: config.guildId,
         guilds: request.dashboardGuilds || [],
         user: session.user,
@@ -723,27 +710,20 @@ async function handleScopedRequest(client, request, response) {
     }
 
     if (request.method === 'GET' && url.pathname === '/api/bot') {
-      await handleGetBot(client, response);
+      sendJson(response, 200, await getServerProfile(client, request.dashboardGuild, config));
       return;
     }
 
-    if (request.method === 'POST' && url.pathname === '/api/bot/presence') {
-      await handleUpdatePresence(client, request, response);
-      return;
-    }
-
-    if (request.method === 'POST' && url.pathname === '/api/bot/bio') {
-      await handleUpdateBotBio(client, request, response);
-      return;
-    }
-
-    if (request.method === 'POST' && url.pathname === '/api/bot/avatar') {
-      await handleUpdateBotImage(client, request, response, 'avatar');
-      return;
-    }
-
-    if (request.method === 'POST' && url.pathname === '/api/bot/banner') {
-      await handleUpdateBotImage(client, request, response, 'banner');
+    const profileAction = url.pathname.match(/^\/api\/bot\/(nickname|avatar|banner|bio|reset)$/);
+    if (request.method === 'POST' && profileAction) {
+      if (!client.isReady() || !request.dashboardGuild.members?.editMe) {
+        return sendJson(response, 503, { error: 'Bean is not ready in this server yet.' });
+      }
+      const action = profileAction[1];
+      const limit = ['avatar', 'banner'].includes(action) ? config.dashboard.maxBodyBytes : 64 * 1024;
+      const body = await readJsonBody(request, limit);
+      const profile = await updateServerProfile(client, request.dashboardGuild, config, action, body, session.user.id);
+      sendJson(response, 200, profile);
       return;
     }
 
@@ -792,7 +772,6 @@ async function handleLogin(client, request, response) {
     ok: true,
     botReady: client.isReady(),
     tag: client.user?.tag || null,
-    guildName: getDashboardGuildName(client),
     sessionToken,
     user: createPasswordSession().user,
     permissions: getSessionPermissions(createPasswordSession()),
@@ -1240,9 +1219,7 @@ async function handleSaveDashboardConfiguration(client, request, response, actor
   let settings;
 
   try {
-    await featureChannelMigrationPromise;
-
-    if (featureChannelMigrationError) {
+    if (!await migrateFeatureChannels()) {
       throw new Error('Feature channel storage is unavailable. No configuration changes were saved.');
     }
 
@@ -1427,9 +1404,23 @@ async function getConfigurationDiagnostics(client, settings) {
 }
 
 async function loadEffectiveDashboardSettings() {
-  await featureChannelMigrationPromise;
+  await migrateFeatureChannels();
   const settings = await loadDashboardSettings(config);
   return applyFeatureOwnedChannels(settings);
+}
+
+function migrateFeatureChannels() {
+  if (config.isAdditionalGuild) return true;
+  const key = getDashboardSettingsStorageInfo(config).filePath;
+  if (!featureChannelMigrations.has(key)) {
+    const migration = ensureFeatureChannelSettings().then(() => true).catch((error) => {
+      featureChannelMigrations.delete(key);
+      console.error('Failed to migrate feature-owned channel settings:', error);
+      return false;
+    });
+    featureChannelMigrations.set(key, migration);
+  }
+  return featureChannelMigrations.get(key);
 }
 
 async function ensureFeatureChannelSettings() {
@@ -1640,7 +1631,7 @@ async function handleTestAnnouncement(client, request, response) {
     return;
   }
 
-  const member = await getDashboardTestMember(client);
+  const member = await getDashboardTestMember(client, request.dashboardSession.user);
   let payload;
 
   try {
@@ -1654,10 +1645,10 @@ async function handleTestAnnouncement(client, request, response) {
       payload = createYouTubeAnnouncementPayload(settings, {
         member,
         video: {
-          id: '67rGoXhQcvA',
-          title: 'A fresh upload from the cozy corner',
-          url: 'https://www.youtube.com/watch?v=67rGoXhQcvA',
-          thumbnailUrl: 'https://i.ytimg.com/vi/67rGoXhQcvA/hqdefault.jpg',
+          id: 'sample',
+          title: 'A new upload for ' + request.dashboardGuild.name,
+          url: source.handle ? 'https://www.youtube.com/' + source.handle : 'https://www.youtube.com/channel/' + source.channelId,
+          thumbnailUrl: request.dashboardGuild.iconURL?.({ size: 512 }) || 'https://cdn.discordapp.com/embed/avatars/0.png',
           publishedAt: new Date().toISOString(),
         },
         channelHandle: source.handle || '',
@@ -1672,10 +1663,10 @@ async function handleTestAnnouncement(client, request, response) {
         streamingActivity: {
           details: 'Building something under control',
           state: 'Just Chatting',
-          url: 'https://twitch.tv/5noof',
+          url: 'https://www.twitch.tv/',
         },
-        twitchUsername: '5noof',
-        previewUrl: 'https://static-cdn.jtvnw.net/previews-ttv/live_user_5noof-1920x1080.jpg',
+        twitchUsername: member.displayName,
+        previewUrl: 'https://cdn.discordapp.com/embed/avatars/0.png',
         timestamp: new Date(),
       });
     }
@@ -1696,9 +1687,9 @@ async function handleTestAnnouncement(client, request, response) {
   });
 }
 
-async function getDashboardTestMember(client) {
+async function getDashboardTestMember(client, actor) {
   const guild = getDashboardGuild(client);
-  const userId = config.ownerUserId;
+  const userId = actor.authMode === 'password' ? client.user.id : actor.id;
   const member = guild?.members?.cache?.get?.(userId)
     || await guild?.members?.fetch?.(userId)?.catch(() => null);
 
@@ -1710,15 +1701,15 @@ async function getDashboardTestMember(client) {
 
   return {
     id: userId,
-    displayName: 'snuf',
+    displayName: actor.displayName || 'Server member',
     guild: {
       name: guild?.name || config.communityName,
       memberCount: guild?.memberCount || 1,
     },
     user: {
       id: userId,
-      username: '5nooof',
-      displayName: 'snuf',
+      username: actor.username || 'Member',
+      displayName: actor.displayName || 'Server member',
       createdTimestamp,
     },
     displayAvatarURL: () => '',
@@ -2187,7 +2178,6 @@ async function handleBulkReleaseQuarantineReviews(client, request, response, act
 }
 
 async function getDashboardStorageHealth() {
-  const presence = await getPresenceSettingsStorageStatus(config).catch(() => null);
   const stores = [
     ['Saved Messages', getSavedMessagesStorageInfo(config)],
     ['Scheduled Mailbox', getMailboxScheduleStorageInfo(config)],
@@ -2198,7 +2188,7 @@ async function getDashboardStorageHealth() {
     ['YouTube Embed', getYouTubeEmbedStorageInfo(config)],
     ['YouTube Upload State', getYouTubeUploadStateStorageInfo(config)],
     ['Welcome Message', getWelcomeEmbedStorageInfo(config)],
-    ['Presence', presence],
+    ['Server Profile', getProfileStorageInfo(config)],
     ['Dashboard Configuration', getDashboardSettingsStorageInfo(config)],
     ['Bean Protection', getProtectionStorageInfo(config)],
     ['Community Growth', getCommunityGrowthStorageInfo(config)],
@@ -2441,7 +2431,7 @@ async function handleUpdateModerationCaseReason(client, request, pathname, respo
       config,
       number,
       body.reason,
-      createDashboardCaseActor(),
+      request.dashboardSession.user,
     );
   } catch (error) {
     sendJson(response, 400, { error: error.message });
@@ -2456,7 +2446,7 @@ async function handleUpdateModerationCaseReason(client, request, pathname, respo
     referenceId: moderationCase.reference,
     fields: [
       { name: 'Case Member', value: `<@${moderationCase.userId}>\n-# ID: \`${moderationCase.userId}\`` },
-      { name: 'Edited By', value: `<@${config.ownerUserId}>\n-# Dashboard operator` },
+      { name: 'Edited By', value: `<@${request.dashboardSession.user.id}>\n-# Dashboard operator` },
       { name: 'Previous Reason', value: currentCase.reason },
       { name: 'Corrected Reason', value: moderationCase.reason },
     ],
@@ -2490,7 +2480,7 @@ async function handleUpdateModerationCaseStatus(client, request, pathname, respo
       config,
       number,
       body.reason,
-      createDashboardCaseActor(),
+      request.dashboardSession.user,
     );
   } catch (error) {
     sendJson(response, 400, { error: error.message });
@@ -2507,7 +2497,7 @@ async function handleUpdateModerationCaseStatus(client, request, pathname, respo
     fields: [
       { name: 'Case Member', value: `<@${moderationCase.userId}>\n-# ID: \`${moderationCase.userId}\`` },
       { name: 'Original Action', value: moderationCase.action.toUpperCase() },
-      { name: 'Revoked By', value: `<@${config.ownerUserId}>\n-# Dashboard operator` },
+      { name: 'Revoked By', value: `<@${request.dashboardSession.user.id}>\n-# Dashboard operator` },
       { name: 'Revocation Reason', value: latestStatus.reason },
     ],
   }).catch((error) => {
@@ -2520,13 +2510,6 @@ async function handleUpdateModerationCaseStatus(client, request, pathname, respo
 
 function parseModerationCaseNumber(pathname) {
   return Number.parseInt(pathname.match(/^\/api\/moderation-cases\/(\d+)\//)?.[1], 10);
-}
-
-function createDashboardCaseActor() {
-  return {
-    id: config.ownerUserId,
-    tag: 'Dashboard operator',
-  };
 }
 
 async function handleGetTempVoice(client, response) {
@@ -2645,6 +2628,9 @@ async function handleImportMessage(client, request, response) {
     return;
   }
 
+  if (target.guildId !== request.dashboardGuild.id) {
+    return sendJson(response, 400, { error: 'Choose a message from the selected server.' });
+  }
   const channel = await fetchDashboardChannel(client, target.channelId);
 
   if (!channel || !channel.messages || typeof channel.messages.fetch !== 'function') {
@@ -2922,202 +2908,12 @@ function deriveSavedMessageName(blocks) {
     .slice(0, 80);
 }
 
-async function handleGetBot(client, response) {
-  sendJson(response, 200, await createBotState(client));
-}
-
-async function handleUpdatePresence(client, request, response) {
-  if (!client.isReady()) {
-    sendJson(response, 503, { error: 'Bot is not ready yet.' });
-    return;
-  }
-
-  const body = await readJsonBody(request, 64 * 1024);
-  let presence;
-
-  try {
-    presence = normalizePresenceSettings(body, getPresenceState());
-  } catch (error) {
-    sendJson(response, 400, { error: error.message });
-    return;
-  }
-
-  try {
-    presence = await savePresenceSettings(config, presence);
-  } catch (error) {
-    console.error('Failed to save presence settings:', error);
-    sendJson(response, 500, { error: 'Could not save presence settings. Check the bot storage configuration.' });
-    return;
-  }
-
-  updatePresenceRotation(client, presence);
-
-  sendJson(response, 200, await createBotState(client));
-}
-
-async function handleUpdateBotBio(client, request, response) {
-  if (!client.isReady() || !client.application || typeof client.application.edit !== 'function') {
-    sendJson(response, 503, { error: 'Bot application is not ready yet.' });
-    return;
-  }
-
-  const body = await readJsonBody(request, 64 * 1024);
-  const bio = String(body.bio || '').trim();
-
-  if (bio.length > 400) {
-    sendJson(response, 400, { error: 'Bot bio must be 400 characters or fewer.' });
-    return;
-  }
-
-  try {
-    await client.application.edit({ description: bio });
-  } catch (error) {
-    sendJson(response, 400, { error: createBotProfileError(error, 'bio') });
-    return;
-  }
-
-  sendJson(response, 200, await createBotState(client));
-}
-
-async function handleUpdateBotImage(client, request, response, kind) {
-  if (!client.isReady()) {
-    sendJson(response, 503, { error: 'Bot is not ready yet.' });
-    return;
-  }
-
-  const body = await readJsonBody(request, config.dashboard.maxBodyBytes);
-  let image;
-
-  try {
-    image = normalizeBotImage(body.image, kind);
-  } catch (error) {
-    sendJson(response, 400, { error: error.message });
-    return;
-  }
-
-  try {
-    if (kind === 'avatar') {
-      await client.user.setAvatar(image.buffer);
-    } else {
-      await client.user.setBanner(image.buffer);
-    }
-  } catch (error) {
-    sendJson(response, 400, { error: createBotProfileError(error, kind) });
-    return;
-  }
-
-  sendJson(response, 200, await createBotState(client));
-}
-
-async function createBotState(client) {
-  const user = client.user || null;
-  const application = client.application || null;
-  const presenceStorage = await getPresenceSettingsStorageStatus(config);
-
-  if (client.isReady() && user && typeof user.fetch === 'function') {
-    await user.fetch(true).catch(() => null);
-  }
-
-  if (client.isReady() && application && typeof application.fetch === 'function') {
-    await application.fetch().catch(() => null);
-  }
-
-  return {
-    ok: true,
-    botReady: client.isReady(),
-    guildName: getDashboardGuildName(client),
-    id: user?.id || null,
-    tag: user?.tag || null,
-    username: user?.username || null,
-    avatarUrl: getAvatarUrl(user),
-    bannerUrl: getBannerUrl(user),
-    bio: application?.description || '',
-    presence: getPresenceState(),
-    presenceStorage,
-  };
-}
-
-function getDashboardGuildName(client) {
-  const guild = getDashboardGuild(client);
-  return guild?.name || config.communityName;
-}
-
-function getDashboardGuildSummary(client) {
-  const guild = getDashboardGuild(client);
-  return {
-    name: guild?.name || config.communityName,
-    memberCount: typeof guild?.memberCount === 'number' ? guild.memberCount : null,
-    iconUrl: typeof guild?.iconURL === 'function' ? guild.iconURL({ size: 128 }) || null : null,
-  };
-}
-
-async function fetchDashboardChannel(client, id) {
-  const channel = await client.channels.fetch(id).catch(() => null);
-  return channel && (channel.guildId || channel.guild?.id) === config.guildId ? channel : null;
+function fetchDashboardChannel(client, id) {
+  return fetchGuildChannel(client, id, config.guildId);
 }
 
 function getDashboardGuild(client) {
-  const guildCache = client.guilds?.cache;
-
-  if (!guildCache) {
-    return null;
-  }
-
-  const configuredGuild = config.guildId ? guildCache.get(config.guildId) : null;
-  return config.guildId ? configuredGuild || null : guildCache.first?.() || guildCache.values?.().next().value || null;
-}
-
-function normalizeBotImage(image, kind) {
-  if (!image?.dataUrl) {
-    throw new Error(`Choose a ${kind} image first.`);
-  }
-
-  const match = String(image.dataUrl).match(/^data:(image\/(?:gif|jpeg|jpg|png|webp));base64,([a-z0-9+/=]+)$/i);
-
-  if (!match) {
-    throw new Error('Image upload must be a PNG, JPG, GIF, or WebP data URL.');
-  }
-
-  const buffer = Buffer.from(match[2], 'base64');
-
-  if (!buffer.length) {
-    throw new Error('Image upload was empty.');
-  }
-
-  if (buffer.length > config.dashboard.maxUploadBytes) {
-    throw new Error(`Image must be ${Math.floor(config.dashboard.maxUploadBytes / 1024 / 1024)} MB or smaller.`);
-  }
-
-  return {
-    buffer,
-    mimeType: match[1],
-  };
-}
-
-function getAvatarUrl(user) {
-  if (!user || typeof user.displayAvatarURL !== 'function') {
-    return null;
-  }
-
-  return user.displayAvatarURL({ size: 256 });
-}
-
-function getBannerUrl(user) {
-  if (!user || typeof user.bannerURL !== 'function') {
-    return null;
-  }
-
-  return user.bannerURL({ size: 512 });
-}
-
-function createBotProfileError(error, kind) {
-  const message = error?.rawError?.message || error?.message || `Could not update bot ${kind}.`;
-
-  if (String(message).toLowerCase().includes('rate')) {
-    return `Discord is rate limiting bot profile changes right now. Try again later. ${message}`;
-  }
-
-  return message;
+  return client.guilds?.cache?.get(config.guildId) || null;
 }
 
 function serveStatic(pathname, response) {
@@ -3178,17 +2974,38 @@ async function readJsonBody(request, maxBytes) {
 
 async function validateServerReferences(value, request, parentKey = '') {
   if (!value || typeof value !== 'object') return;
+  const guild = request.dashboardGuild;
   for (const [key, item] of Object.entries(value)) {
+    if (key === 'guildId' && item && item !== guild.id) {
+      throw Object.assign(new Error('The request belongs to a different server.'), { statusCode: 400 });
+    }
     const isChannel = parentKey === 'channels' || /channelIds?$/i.test(key);
-    if (isChannel) {
-      for (const id of Array.isArray(item) ? item : [item]) {
-        if (!/^\d{17,20}$/.test(String(id || ''))) continue;
-        const channel = await request.discordClient.channels.fetch(id).catch(() => null);
-        const channelGuildId = channel?.guildId || channel?.guild?.id;
-        if (channelGuildId && channelGuildId !== request.dashboardGuild.id) {
-          const error = new Error('Choose channels from the selected server.');
-          error.statusCode = 400;
-          throw error;
+    const isRole = parentKey === 'roles' || /roleIds?$/i.test(key);
+    if ((key === 'featuredUserId' || key === 'discordUserId') && item) {
+      const id = String(item).trim();
+      const member = /^\d{17,20}$/.test(id)
+        && (guild.members.cache.get(id) || await guild.members.fetch(id).catch(() => null));
+      if (!member || member.id !== id || (member.guild && member.guild.id !== guild.id)) {
+        throw Object.assign(new Error('Choose a creator from the selected server or clear the Discord user ID.'), { statusCode: 400 });
+      }
+    }
+    if (isChannel || isRole) {
+      for (const rawId of Array.isArray(item) ? item : [item]) {
+        const id = String(rawId || '').trim();
+        if (!/^\d{17,20}$/.test(id)) continue;
+        // An existing mapping may be unavailable. Allow saving unrelated settings,
+        // and enforce server membership again at delivery time.
+        if (['channels', 'roles'].includes(parentKey) && config[parentKey][key] === id) continue;
+        if (isChannel) {
+          const channel = await fetchGuildChannel(request.discordClient, id, guild.id);
+          if (!channel || channel.id !== id) {
+            throw Object.assign(new Error('Choose channels from the selected server.'), { statusCode: 400 });
+          }
+        } else {
+          const role = guild.roles?.cache?.get(id) || await guild.roles?.fetch?.(id).catch(() => null);
+          if (!role || role.id !== id || (role.guild && role.guild.id !== guild.id)) {
+            throw Object.assign(new Error('Choose roles from the selected server.'), { statusCode: 400 });
+          }
         }
       }
     }
@@ -3398,7 +3215,7 @@ function getBotInviteUrl() {
     'AddReactions', 'UseExternalEmojis', 'MentionEveryone', 'ViewAuditLog',
     'ManageChannels', 'ManageRoles', 'ManageMessages', 'ManageGuild', 'ManageWebhooks',
     'KickMembers', 'BanMembers', 'ModerateMembers', 'Connect', 'MoveMembers',
-    'CreatePrivateThreads', 'ManageThreads', 'SendMessagesInThreads',
+    'CreatePrivateThreads', 'ManageThreads', 'SendMessagesInThreads', 'ChangeNickname',
   ].reduce((bits, name) => bits | PermissionFlagsBits[name], 0n);
   const query = new URLSearchParams({ client_id: config.clientId,
     scope: 'bot applications.commands', integration_type: '0', permissions: permissions.toString() });
@@ -3430,6 +3247,7 @@ function getSessionPermissions(session) {
     create: founder || staff,
     moderate: founder || staff || moderator,
     configure: founder || staff,
+    editBotProfile: founder && (session.user.id === config.ownerUserId || session.user.authMode === 'password'),
     owner: founder,
   };
 }
@@ -3442,7 +3260,8 @@ function sessionCanAccess(session, method, pathname) {
   }
 
   if (pathname === '/api/logout') return true;
-  if (pathname === '/api/configuration' || pathname.startsWith('/api/bot/')) return permissions.configure;
+  if (pathname.startsWith('/api/bot/')) return permissions.editBotProfile;
+  if (pathname === '/api/configuration') return permissions.configure;
   if (pathname.startsWith('/api/moderation-cases/')) return permissions.moderate;
   if (pathname.startsWith('/api/temp-voice/')) return permissions.moderate;
   if (pathname === '/api/protection/raid') return permissions.moderate;

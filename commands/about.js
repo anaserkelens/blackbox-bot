@@ -4,7 +4,7 @@ const { config } = require('../utils/config');
 
 const data = new SlashCommandBuilder()
   .setName('about')
-  .setDescription(`Learn about ${config.communityName}.`);
+  .setDescription('Learn about this server.');
 
 async function execute(interaction) {
   const embed = new EmbedBuilder()

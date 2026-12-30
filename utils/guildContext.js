@@ -21,7 +21,11 @@ function createScopedConfig(base) {
 function getGuildConfig(guildId, name) {
   if (!/^\d{17,20}$/.test(String(guildId || ''))) throw new Error('Invalid server ID.');
   if (guildId === baseConfig.guildId) return baseConfig;
-  if (guildConfigs.has(guildId)) return guildConfigs.get(guildId);
+  if (guildConfigs.has(guildId)) {
+    const existing = guildConfigs.get(guildId);
+    if (name) existing.communityName = name;
+    return existing;
+  }
 
   const scoped = structuredClone(baseConfig);
   scoped.guildId = guildId;
@@ -32,13 +36,15 @@ function getGuildConfig(guildId, name) {
   scoped.roles = Object.fromEntries(Object.keys(baseConfig.roles).map((key) => [key, undefined]));
   scoped.legacyReactionRole = {};
   scoped.invites = { ...scoped.invites, enabled: false, allowedPatterns: [] };
-  scoped.streamMonitor.enabled = false;
-  scoped.youtubeMonitor = { ...scoped.youtubeMonitor, enabled: false, channelId: '', channelHandle: '', channelDisplayName: '' };
+  scoped.streamMonitor = { ...scoped.streamMonitor, enabled: false, featuredUserId: '' };
+  scoped.youtubeMonitor = { ...scoped.youtubeMonitor, enabled: false, channelId: '', channelHandle: '', channelDisplayName: '', featuredUserId: '' };
   scoped.protection = { ...scoped.protection, enabled: false, alertChannelId: undefined, quarantineRoleId: undefined };
   delete scoped.dashboard.features;
-  // Presence is an application-wide Discord property, even when edited from another server.
-  const presenceStorage = require('./presenceSettings').getPresenceSettingsStorageInfo(baseConfig);
-  scoped.dashboard.presencePath = presenceStorage.filePath;
+  // Only the deployment's ready handler uses the existing live presence.
+  delete scoped.dashboard.presencePath;
+  delete scoped.presenceText;
+  delete scoped.presenceTexts;
+  delete scoped.presenceRotationSeconds;
 
   const files = {
     savedMessagesPath: 'saved-messages.json', settingsPath: 'dashboard-settings.json',
@@ -49,7 +55,7 @@ function getGuildConfig(guildId, name) {
     reactionRolesPath: 'reaction-roles.json', mailboxSchedulePath: 'scheduled-mailbox.json',
     activityPath: 'activity-feed.json',
   };
-  scoped.dashboard.guildStoragePersistence = { presencePath: presenceStorage.persistent };
+  scoped.dashboard.guildStoragePersistence = {};
   for (const [key, filename] of Object.entries(files)) {
     const root = baseConfig.dashboard[key]
       ? path.dirname(baseConfig.dashboard[key])
@@ -62,6 +68,10 @@ function getGuildConfig(guildId, name) {
   require('./dashboardSettings').initializeDashboardSettings(scoped);
   guildConfigs.set(guildId, scoped);
   return scoped;
+}
+
+function getCurrentGuildId() {
+  return context.getStore()?.guildId;
 }
 
 function runWithGuild(guildId, callback, name) {
@@ -80,6 +90,10 @@ async function forEachGuild(client, callback) {
 function installGuildEventContext(client) {
   const emit = client.emit;
   client.emit = function (event, ...args) {
+    // The last guild to become available can trigger the client's startup work.
+    if (event === 'clientReady' || event === 'ready') {
+      return context.exit(() => emit.call(this, event, ...args));
+    }
     const guild = args.map((arg) => arg?.guild || arg?.message?.guild || arg?.first?.()?.guild)
       .find(Boolean) || (event === 'guildCreate' || event === 'guildDelete' ? args[0] : null);
     const guildId = guild?.id || args.map((arg) => arg?.guildId || arg?.message?.guildId).find(Boolean);
@@ -96,4 +110,4 @@ function installGuildEventContext(client) {
   };
 }
 
-module.exports = { createScopedConfig, getGuildConfig, runWithGuild, forEachGuild, installGuildEventContext };
+module.exports = { createScopedConfig, getCurrentGuildId, getGuildConfig, runWithGuild, forEachGuild, installGuildEventContext };

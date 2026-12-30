@@ -39,16 +39,13 @@ async function execute(interaction) {
     console.warn('Could not load the latest YouTube video for /testyoutube:', error);
     return [];
   });
-  const video = latestVideo || {
-    id: '67rGoXhQcvA',
-    title: 'Go To Sleep While I Run The Best Restaurant in Town',
-    url: 'https://www.youtube.com/watch?v=67rGoXhQcvA',
-    thumbnailUrl: 'https://i.ytimg.com/vi/67rGoXhQcvA/hqdefault.jpg',
-    publishedAt: new Date().toISOString(),
-  };
+  if (!latestVideo) {
+    await interaction.editReply('Choose a YouTube channel with an available upload in this server’s settings.');
+    return;
+  }
   const payload = createYouTubeAnnouncementPayload(settings, {
     member: interaction.member,
-    video,
+    video: latestVideo,
     channelHandle: source.handle || '',
     channelUrl: source.handle
       ? `https://www.youtube.com/${source.handle}`

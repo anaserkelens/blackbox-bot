@@ -1,3 +1,4 @@
+const { fetchGuildChannel } = require('../utils/channels');
 const { MessageFlags, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
 
 const { config } = require('../utils/config');
@@ -17,17 +18,18 @@ async function execute(interaction) {
     return;
   }
 
-  const ticketChannel = await interaction.client.channels.fetch(config.channels.tickets).catch(() => null);
+  const ticketChannel = await fetchGuildChannel(interaction.client, config.channels.tickets, interaction.guildId);
 
   if (!ticketChannel?.isSendable()) {
     await interaction.editReply(`Ticket channel ${config.channels.tickets} was not found or is not sendable.`);
     return;
   }
 
+  const team = config.roles.staff ? `<@&${config.roles.staff}>` : 'support';
   const component = new ContainerBuilder()
     .addTextDisplayComponents((textDisplay) =>
       textDisplay.setContent(
-        `# SUPPORT\n> Need help or have a question? Click the button below to create a private support ticket.\n\n> Our <@&${config.roles.staff}> team will assist you as soon as possible.`,
+        `# SUPPORT\n> Need help or have a question? Click the button below to create a private support ticket.\n\n> Our ${team} team will assist you as soon as possible.`,
       ),
     )
     .addSeparatorComponents((separator) =>

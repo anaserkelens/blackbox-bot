@@ -17,7 +17,7 @@ async function recordModerationCase(config, input) {
   return mutateCaseStore(config, (store) => {
     const moderationCase = normalizeModerationCase(input);
 
-    if (!moderationCase) {
+    if (!moderationCase || (config.guildId && moderationCase.guildId !== config.guildId)) {
       throw new Error('Moderation case data is invalid.');
     }
 
@@ -34,7 +34,8 @@ async function recordModerationCase(config, input) {
 
 async function updateModerationCaseReason(config, number, reason, editor) {
   return mutateCaseStore(config, (store) => {
-    const moderationCase = store.cases.find((item) => item.number === normalizeCaseNumber(number));
+    const moderationCase = store.cases.find((item) => item.number === normalizeCaseNumber(number)
+      && (!config.guildId || item.guildId === config.guildId));
 
     if (!moderationCase) {
       return null;
@@ -68,7 +69,8 @@ async function updateModerationCaseReason(config, number, reason, editor) {
 
 async function revokeModerationCase(config, number, reason, editor) {
   return mutateCaseStore(config, (store) => {
-    const moderationCase = store.cases.find((item) => item.number === normalizeCaseNumber(number));
+    const moderationCase = store.cases.find((item) => item.number === normalizeCaseNumber(number)
+      && (!config.guildId || item.guildId === config.guildId));
 
     if (!moderationCase) {
       return null;

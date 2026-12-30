@@ -1,3 +1,4 @@
+const { fetchGuildChannel } = require('./channels');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
@@ -116,7 +117,7 @@ async function announceYouTubeVideo(client, config, video, source, existingSetti
   const channelId = settings.channelId
     || config.channels.youtubeAnnouncements
     || config.channels.streamAnnouncements;
-  const channel = await client.channels.fetch(channelId);
+  const channel = await fetchGuildChannel(client, channelId, config.guildId);
 
   if (!channel?.isSendable()) {
     throw new Error('YouTube upload announcement channel is not sendable.');
@@ -146,11 +147,8 @@ async function resolveFeaturedMember(client, config, source) {
     };
   }
 
-  const guilds = config.guildId
-    ? [client.guilds.cache.get(config.guildId)].filter(Boolean)
-    : [...client.guilds.cache.values()];
-
-  for (const guild of guilds) {
+  const guild = client.guilds.cache.get(config.guildId);
+  if (guild) {
     const cached = guild.members.cache.get(featuredUserId);
 
     if (cached) {

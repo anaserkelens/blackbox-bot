@@ -321,17 +321,13 @@ const saveBotBannerButton = document.querySelector('#save-bot-banner');
 const botBioForm = document.querySelector('#bot-bio-form');
 const botBioInput = document.querySelector('#bot-bio');
 const botBioCount = document.querySelector('#bot-bio-count');
-const saveBotBioButton = document.querySelector('#save-bot-bio');
-const botPresenceForm = document.querySelector('#bot-presence-form');
-const presenceStatusInput = document.querySelector('#presence-status');
-const presenceActivityTypeInput = document.querySelector('#presence-activity-type');
-const presenceRotationSecondsInput = document.querySelector('#presence-rotation-seconds');
-const presenceUrlField = document.querySelector('#presence-url-field');
-const presenceActivityUrlInput = document.querySelector('#presence-activity-url');
-const presenceActivityList = document.querySelector('#presence-activity-list');
-const addPresenceActivityButton = document.querySelector('#add-presence-activity');
-const saveBotPresenceButton = document.querySelector('#save-bot-presence');
-const presenceStorageStatus = document.querySelector('#presence-storage-status');
+const botNicknameInput = document.querySelector('#bot-nickname');
+const botNicknameForm = document.querySelector('#bot-nickname-form');
+const botBioPreview = document.querySelector('#bot-profile-bio');
+const botProfileScope = document.querySelector('#bot-profile-scope');
+const botProfileState = document.querySelector('#bot-profile-state');
+const botProfileControls = document.querySelectorAll('#bot-profile-editor :is(input, textarea, button), [data-reset-profile="all"]');
+const botResetButtons = document.querySelectorAll('[data-reset-profile]');
 const dashboardConfigForm = document.querySelector('#dashboard-config-form');
 const configSectionButtons = [...document.querySelectorAll('[data-config-section]')];
 const configSections = [...document.querySelectorAll('[data-config-panel]')];
@@ -505,13 +501,12 @@ const selectedGuildId = window.sessionStorage.getItem(selectedGuildKey) || '';
 function guildStorageKey(key) { return key + ':' + (selectedGuildId || 'unselected'); }
 const sessionStorageKey = 'bean_dashboard_session';
 const savedMessagesStorageKey = guildStorageKey('bean_dashboard_saved_messages');
-const presenceStorageKey = 'bean_dashboard_presence';
 const liveEmbedStorageKey = guildStorageKey('bean_dashboard_live_embed');
 const youtubeEmbedStorageKey = guildStorageKey('bean_dashboard_youtube_embed');
 const welcomeEmbedStorageKey = guildStorageKey('bean_dashboard_welcome_embed');
 const notificationStorageKey = guildStorageKey('bean_dashboard_notification_center');
 const notificationReadStorageKey = guildStorageKey('bean_dashboard_notification_read');
-const interfacePreferenceStorageKey = 'bean_dashboard_interface_preferences';
+const interfacePreferenceStorageKey = guildStorageKey('bean_dashboard_interface_preferences');
 const welcomeMessageId = 'welcome-message';
 const dashboardRouteByTab = Object.freeze({
   overview: '/dashboard',
@@ -583,7 +578,7 @@ const embedBuilderDefinitions = {
     subtitle: 'Used for uploads from up to three monitored YouTube channels.',
     timestampLabel: 'Show the time the video was published',
     saveHint: 'Changes apply to the next YouTube upload announcement.',
-    previewSubtitle: 'Latest @5nooof video data',
+    previewSubtitle: 'Sample video data',
     placeholders: [
       'member',
       'displayName',
@@ -600,7 +595,7 @@ const embedBuilderDefinitions = {
 };
 
 const state = {
-  guildName: 'The Corner',
+  guildName: 'Your server',
   currentMessageId: null,
   image: null,
   mailboxImage: null,
@@ -649,8 +644,8 @@ const state = {
   configurationChannels: [],
   configurationDirty: false,
   builderManagers: new Map(),
-  botAvatarImage: null,
-  botBannerImage: null,
+  botProfile: null,
+  botProfileBusy: false,
   savedMessages: [],
   moderationCases: [],
   moderationCaseStorage: null,
@@ -670,7 +665,6 @@ const state = {
   embedBuilderSettings: { live: null, youtube: null },
   embedBuilderStorage: { live: null, youtube: null },
   embedBuilderRestoreAttempted: { live: false, youtube: false },
-  presenceRestoreAttempted: false,
   savedMessagesRefreshTimer: null,
   savedMessagesRequest: null,
   voiceRoomsRefreshTimer: null,
@@ -784,12 +778,23 @@ function bindEvents() {
   botBannerInput.addEventListener('change', () => handleBotImageChange('banner'));
   saveBotAvatarButton.addEventListener('click', () => handleUpdateBotImage('avatar'));
   saveBotBannerButton.addEventListener('click', () => handleUpdateBotImage('banner'));
-  botBioForm.addEventListener('submit', handleUpdateBotBio);
-  botBioInput.addEventListener('input', updateBotBioCount);
-  botPresenceForm.addEventListener('submit', handleUpdateBotPresence);
-  presenceActivityTypeInput.addEventListener('change', updatePresenceUrlVisibility);
-  addPresenceActivityButton.addEventListener('click', () => addPresenceActivity(''));
-  presenceActivityList.addEventListener('click', handlePresenceActivityListClick);
+  botNicknameForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveServerProfile('nickname', { nickname: botNicknameInput.value });
+  });
+  botBioForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveServerProfile('bio', { bio: botBioInput.value });
+  });
+  botNicknameInput.addEventListener('input', previewServerText);
+  botBioInput.addEventListener('input', previewServerText);
+  botResetButtons.forEach((button) => button.addEventListener('click', () => {
+    const field = button.dataset.resetProfile;
+    const target = field === 'all' ? 'nickname, avatar, banner and bio' : field;
+    if (window.confirm(`Reset Bean’s ${target} in ${state.guildName} only?`)) {
+      saveServerProfile('reset', { field });
+    }
+  }));
   dashboardConfigForm?.addEventListener('submit', handleDashboardConfigSave);
   dashboardConfigForm?.addEventListener('input', markDashboardConfigDirty);
   dashboardConfigForm?.addEventListener('change', markDashboardConfigDirty);
@@ -988,10 +993,6 @@ async function checkApiStatus() {
     const ping = await api('/api/ping');
     const botText = ping.botReady || health.botReady ? `Bot online${ping.tag ? `: ${ping.tag}` : ''}` : 'Bot not ready';
 
-    if (!state.session) {
-      setGuildName(ping.guildName);
-      setGuildIdentity(ping);
-    }
     renderDiscordLoginAvailability(ping);
     setApiStatus(`API connected. ${botText}.`, 'success');
   } catch (error) {
@@ -1594,343 +1595,127 @@ function updateMailboxPreview() {
 }
 
 async function refreshBotSettings(showNotification = false) {
-  let bot = await api('/api/bot');
-
-  bot = await restorePresenceBackupIfNeeded(bot);
-  renderBotSettings(bot);
-
-  if (bot.presenceStorage?.hasSavedSettings) {
-    writePresenceBackup(bot.presence);
-  }
-
-  if (showNotification) {
-    setSendStatus('Bot profile refreshed.', 'success');
+  if (state.botProfileBusy) return;
+  if (hasProfileDraft() && (!showNotification || !window.confirm(`Discard your unsaved profile changes for ${state.guildName}?`))) return;
+  setProfileBusy(true);
+  try {
+    renderBotSettings(await api('/api/bot'));
+    if (showNotification) setSendStatus('Server profile refreshed.', 'success');
+  } finally {
+    setProfileBusy(false);
   }
 }
 
-function renderBotSettings(bot) {
-  if (!bot?.ok) {
-    return;
-  }
+function setProfileBusy(busy) {
+  state.botProfileBusy = busy;
+  refreshBotButton.disabled = busy;
+  const canEdit = state.session?.permissions?.editBotProfile && state.botProfile?.botReady;
+  botProfileControls.forEach((control) => { control.disabled = busy || !canEdit; });
+}
 
-  setGuildName(bot.guildName);
+function renderBotSettings(bot, field = 'all') {
+  if (!bot?.ok || bot.guildId !== selectedGuildId) {
+    throw new Error('Could not verify the server profile. Refresh the dashboard.');
+  }
+  state.botProfile = bot;
+  state.session.botIdentity = { displayName: bot.displayName, avatarUrl: bot.avatarUrl };
+  renderBotIdentity(bot);
+  updatePreview();
   setBotStatus(Boolean(bot.botReady), bot.tag);
+  botProfileScope.textContent = state.session?.permissions?.editBotProfile
+    ? `Changes apply only to ${bot.guildName}.`
+    : 'Only Bean’s owner can edit this server profile.';
   botProfileTag.textContent = bot.tag || 'Bot not ready';
-  botProfileName.textContent = bot.username || bot.tag || 'Bean';
   botProfileId.textContent = bot.id ? `ID ${bot.id}` : 'Waiting for Discord';
-
-  if (bot.avatarUrl) {
-    botAvatarPreview.src = bot.avatarUrl;
-    botAvatarPreview.hidden = false;
-  } else {
-    botAvatarPreview.hidden = true;
-    botAvatarPreview.removeAttribute('src');
+  if (field === 'all' || field === 'nickname') {
+    botNicknameInput.value = bot.nickname || '';
+    botNicknameInput.placeholder = bot.accountDisplayName;
   }
-
-  if (bot.bannerUrl) {
-    botBannerPreview.src = bot.bannerUrl;
-    botBannerPreview.hidden = false;
-    botBannerPlaceholder.hidden = true;
-  } else {
-    botBannerPreview.hidden = true;
-    botBannerPreview.removeAttribute('src');
-    botBannerPlaceholder.hidden = false;
+  if (field === 'all' || field === 'bio') {
+    botBioInput.value = bot.overrides.bio ? bot.bio : '';
+    botBioInput.placeholder = bot.accountBio || 'Write a server bio';
   }
+  for (const kind of ['avatar', 'banner']) {
+    const input = kind === 'avatar' ? botAvatarInput : botBannerInput;
+    if (field === 'all' || field === kind) input.value = '';
+    if (!input.files.length) previewBotImage(kind, bot[kind + 'Url']);
+  }
+  previewServerText();
+}
 
-  botBioInput.value = bot.bio || '';
-  updateBotBioCount();
+function hasProfileDraft() {
+  const bot = state.botProfile;
+  return Boolean(bot && (
+    botNicknameInput.value !== bot.nickname
+    || botBioInput.value !== (bot.overrides.bio ? bot.bio : '')
+    || botAvatarInput.files.length || botBannerInput.files.length
+  ));
+}
 
-  const presence = bot.presence || {};
-  presenceStatusInput.value = normalizePresenceStatus(presence.status);
-  presenceActivityTypeInput.value = normalizeActivityType(presence.activityType);
-  presenceRotationSecondsInput.value = normalizePresenceInterval(presence.intervalSeconds);
-  presenceActivityUrlInput.value = presence.activityUrl || '';
-  renderPresenceActivities(presence.activityNames);
-  updatePresenceUrlVisibility();
-  renderPresenceStorageStatus(bot.presenceStorage);
+function previewServerText() {
+  const bot = state.botProfile;
+  if (!bot) return;
+  botProfileState.textContent = hasProfileDraft() ? 'Preview · Unsaved changes' : 'Server profile';
+  botProfileName.textContent = botNicknameInput.value.trim() || bot.accountDisplayName;
+  botBioPreview.textContent = botBioInput.value.trim() || bot.accountBio;
+  botBioPreview.hidden = !botBioPreview.textContent;
+  botBioCount.textContent = `${botBioInput.value.length} / 190`;
+}
+
+function previewBotImage(kind, url) {
+  const preview = kind === 'avatar' ? botAvatarPreview : botBannerPreview;
+  if (url) preview.src = url;
+  else preview.removeAttribute('src');
+  preview.hidden = !url;
+  if (kind === 'banner') botBannerPlaceholder.hidden = Boolean(url);
 }
 
 async function handleBotImageChange(kind) {
   const input = kind === 'avatar' ? botAvatarInput : botBannerInput;
   const file = input.files[0];
-
-  if (!file) {
-    if (kind === 'avatar') {
-      state.botAvatarImage = null;
-    } else {
-      state.botBannerImage = null;
+  previewServerText();
+  if (file) {
+    try {
+      if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error('Choose a PNG, JPG, WebP or GIF.');
+      if (file.size > state.session.uploadLimits.maxFileBytes) throw new Error('This image exceeds the dashboard upload limit.');
+      const url = await readFileAsDataUrl(file);
+      if (file === input.files[0]) previewBotImage(kind, url);
+      return;
+    } catch (error) {
+      if (file !== input.files[0]) return;
+      input.value = '';
+      previewServerText();
+      setSendStatus(error.message, 'error');
     }
-
-    return;
   }
-
-  if (!file.type.startsWith('image/')) {
-    setSendStatus('Select an image file.', 'error');
-    input.value = '';
-    return;
-  }
-
-  const image = {
-    name: file.name,
-    dataUrl: await readFileAsDataUrl(file),
-  };
-
-  if (kind === 'avatar') {
-    state.botAvatarImage = image;
-    botAvatarPreview.src = image.dataUrl;
-    botAvatarPreview.hidden = false;
-  } else {
-    state.botBannerImage = image;
-    botBannerPreview.src = image.dataUrl;
-    botBannerPreview.hidden = false;
-    botBannerPlaceholder.hidden = true;
-  }
+  previewBotImage(kind, state.botProfile?.[kind + 'Url']);
 }
 
 async function handleUpdateBotImage(kind) {
-  const isAvatar = kind === 'avatar';
-  const image = isAvatar ? state.botAvatarImage : state.botBannerImage;
-  const button = isAvatar ? saveBotAvatarButton : saveBotBannerButton;
-  const input = isAvatar ? botAvatarInput : botBannerInput;
-
-  if (!image) {
-    setSendStatus(`Choose a bot ${kind} image first.`, 'error');
-    return;
-  }
-
-  button.disabled = true;
-
+  const input = kind === 'avatar' ? botAvatarInput : botBannerInput;
+  const file = input.files[0];
+  if (!file) return setSendStatus(`Choose a server ${kind} first.`, 'error');
   try {
-    const bot = await api(`/api/bot/${kind}`, {
-      method: 'POST',
-      body: { image },
-    });
+    const dataUrl = await readFileAsDataUrl(file);
+    if (file === input.files[0]) await saveServerProfile(kind, { image: { dataUrl } });
+  } catch (error) {
+    setSendStatus(error.message, 'error');
+  }
+}
 
-    if (isAvatar) {
-      state.botAvatarImage = null;
-    } else {
-      state.botBannerImage = null;
-    }
-
-    input.value = '';
-    renderBotSettings(bot);
-    setSendStatus(`Bot ${kind} updated.`, 'success');
+async function saveServerProfile(action, body) {
+  if (state.botProfileBusy || !state.session?.permissions?.editBotProfile) return;
+  setProfileBusy(true);
+  try {
+    const bot = await api(`/api/bot/${action}`, { method: 'POST', body });
+    renderBotSettings(bot, body.field || action);
+    const label = body.field === 'all' ? 'profile' : body.field || action;
+    setSendStatus(`Bean’s ${label} ${action === 'reset' ? 'reset' : 'updated'} in ${bot.guildName}.`, 'success');
   } catch (error) {
     setSendStatus(error.message, 'error');
   } finally {
-    button.disabled = false;
+    setProfileBusy(false);
   }
-}
-
-async function handleUpdateBotBio(event) {
-  event.preventDefault();
-  saveBotBioButton.disabled = true;
-
-  try {
-    const bot = await api('/api/bot/bio', {
-      method: 'POST',
-      body: { bio: botBioInput.value },
-    });
-
-    renderBotSettings(bot);
-    setSendStatus(bot.bio ? 'Bot bio updated.' : 'Bot bio cleared.', 'success');
-  } catch (error) {
-    setSendStatus(error.message, 'error');
-  } finally {
-    saveBotBioButton.disabled = false;
-  }
-}
-
-function updateBotBioCount() {
-  botBioCount.textContent = `${botBioInput.value.length} / 400`;
-}
-
-async function handleUpdateBotPresence(event) {
-  event.preventDefault();
-  saveBotPresenceButton.disabled = true;
-
-  try {
-    const bot = await api('/api/bot/presence', {
-      method: 'POST',
-      body: {
-        status: presenceStatusInput.value,
-        activityType: presenceActivityTypeInput.value,
-        activityNames: getPresenceActivityNames(),
-        activityUrl: presenceActivityUrlInput.value,
-        intervalSeconds: presenceRotationSecondsInput.value,
-      },
-    });
-
-    writePresenceBackup(bot.presence);
-    renderBotSettings(bot);
-    setSendStatus('Bot presence updated.', 'success');
-  } catch (error) {
-    setSendStatus(error.message, 'error');
-  } finally {
-    saveBotPresenceButton.disabled = false;
-  }
-}
-
-async function restorePresenceBackupIfNeeded(bot) {
-  if (
-    state.presenceRestoreAttempted ||
-    !bot?.botReady ||
-    bot.presenceStorage?.hasSavedSettings
-  ) {
-    return bot;
-  }
-
-  const backup = readPresenceBackup();
-
-  if (!backup) {
-    return bot;
-  }
-
-  state.presenceRestoreAttempted = true;
-
-  try {
-    const restoredBot = await api('/api/bot/presence', {
-      method: 'POST',
-      body: backup,
-    });
-
-    setSendStatus('Presence rotation restored from this browser.', 'success');
-    return restoredBot;
-  } catch (error) {
-    state.presenceRestoreAttempted = false;
-    setSendStatus(`Could not restore the browser presence backup: ${error.message}`, 'error');
-    return bot;
-  }
-}
-
-function writePresenceBackup(presence) {
-  if (!presence || !Array.isArray(presence.activityNames)) {
-    return;
-  }
-
-  const backup = {
-    status: presence.status,
-    activityType: presence.activityType,
-    activityNames: [...presence.activityNames],
-    activityUrl: presence.activityUrl || '',
-    intervalSeconds: presence.intervalSeconds,
-  };
-
-  try {
-    window.localStorage.setItem(presenceStorageKey, JSON.stringify(backup));
-  } catch {
-    // Server-side storage remains authoritative when browser storage is unavailable.
-  }
-}
-
-function readPresenceBackup() {
-  try {
-    const backup = JSON.parse(window.localStorage.getItem(presenceStorageKey) || 'null');
-
-    if (!backup || !Array.isArray(backup.activityNames)) {
-      return null;
-    }
-
-    return backup;
-  } catch {
-    return null;
-  }
-}
-
-function renderPresenceStorageStatus(storage) {
-  if (!storage) {
-    presenceStorageStatus.textContent = 'Storage unavailable';
-    presenceStorageStatus.classList.remove('ready');
-    presenceStorageStatus.classList.add('offline');
-    return;
-  }
-
-  if (!storage.hasSavedSettings) {
-    presenceStorageStatus.textContent = 'Using deployment defaults';
-    presenceStorageStatus.classList.remove('ready');
-    presenceStorageStatus.classList.add('offline');
-    presenceStorageStatus.title = 'Save the rotation to create a presence settings file.';
-    return;
-  }
-
-  presenceStorageStatus.classList.remove('offline');
-  presenceStorageStatus.classList.add('ready');
-
-  if (storage.persistent) {
-    presenceStorageStatus.textContent = 'Saved persistently';
-    presenceStorageStatus.title = storage.filePath || '';
-  } else {
-    presenceStorageStatus.textContent = 'Saved locally';
-    presenceStorageStatus.title = 'This survives process restarts, but a Railway redeploy can replace it.';
-  }
-}
-
-function renderPresenceActivities(activityNames) {
-  const names = Array.isArray(activityNames) ? activityNames : [];
-  presenceActivityList.replaceChildren();
-
-  if (names.length === 0) {
-    const emptyState = document.createElement('p');
-    emptyState.className = 'presence-activity-empty';
-    emptyState.textContent = 'No activity text. The bot will only show its status.';
-    presenceActivityList.append(emptyState);
-    return;
-  }
-
-  names.forEach((name) => addPresenceActivity(name));
-}
-
-function addPresenceActivity(value) {
-  if (presenceActivityList.querySelectorAll('.presence-activity-row').length >= 25) {
-    setSendStatus('You can rotate up to 25 activity texts.', 'error');
-    return;
-  }
-
-  const row = document.createElement('div');
-  row.className = 'presence-activity-row';
-
-  const input = document.createElement('input');
-  input.className = 'presence-activity-name';
-  input.maxLength = 128;
-  input.placeholder = 'Keeping every layer in place.';
-  input.value = String(value || '');
-  input.setAttribute('aria-label', 'Activity text');
-
-  const removeButton = document.createElement('button');
-  removeButton.className = 'remove';
-  removeButton.type = 'button';
-  removeButton.dataset.action = 'remove-presence-activity';
-  removeButton.textContent = 'Remove';
-
-  row.append(input, removeButton);
-
-  const emptyState = presenceActivityList.querySelector('.presence-activity-empty');
-  emptyState?.remove();
-  presenceActivityList.append(row);
-
-  if (!value) {
-    input.focus();
-  }
-}
-
-function handlePresenceActivityListClick(event) {
-  const button = event.target.closest('[data-action="remove-presence-activity"]');
-
-  if (!button) {
-    return;
-  }
-
-  button.closest('.presence-activity-row')?.remove();
-
-  if (!presenceActivityList.querySelector('.presence-activity-row')) {
-    renderPresenceActivities([]);
-  }
-}
-
-function getPresenceActivityNames() {
-  return [...presenceActivityList.querySelectorAll('.presence-activity-name')]
-    .map((input) => input.value.trim())
-    .filter(Boolean);
 }
 
 const dashboardConfigurationDefinitions = {
@@ -1959,9 +1744,9 @@ const auditLoggingChannelDefinitions = {
   entryLog: ['Entry log', 'Member joins, leaves, and invite-moderation actions.'],
   signalLog: ['Message log', 'Message edits, deletes, bulk deletes, and attachments.'],
   lineLog: ['Voice log', 'Voice joins, moves, sessions, and state changes.'],
-  operationLog: ['Operation log', 'Bot startup, dashboard changes, publishing, tickets, and voice-room actions.'],
-  systemLog: ['System log', 'Channel, role, permission, scheduled-event, and user changes.'],
-  ticketLogs: ['Ticket log', 'Ticket creation, ownership, and closure records.'],
+  operationLog: ['Operation log', 'Bot startup, dashboard changes, publishing, scheduled events, and voice-room actions.'],
+  systemLog: ['System log', 'Channel, role, permission, and user changes.'],
+  ticketLogs: ['Ticket log', 'Choose a private staff channel for ticket openings, closures, and transcripts.'],
 };
 
 async function loadDashboardConfiguration(showNotification = false) {
@@ -4253,8 +4038,10 @@ function showDashboard(session) {
   document.body.classList.remove('login-active');
   document.body.classList.add('dashboard-active');
   startInterfaceClock();
-  setGuildName(session?.guildName);
+  setGuildName(session.guildName);
+  setGuildIdentity(session);
   state.session = session;
+  renderBotIdentity(session.botIdentity);
   const fileLimit = session?.uploadLimits?.maxFileBytes || 60 * 1024 * 1024;
   document.querySelector('#message-file-help').textContent = `ZIPs, PDFs, and other downloads. Up to 10 files including the header image, ${Math.floor(fileLimit / 1024 / 1024)} MB each. Discord server limits also apply. Files are included when you save this message.`;
   renderSessionIdentity(session);
@@ -4268,7 +4055,6 @@ function showDashboard(session) {
   renderSavedMessages();
   loadDiscordChannels().catch((error) => setSendStatus(error.message, 'error'));
   loadSavedMessages().catch((error) => setSendStatus(error.message, 'error'));
-  refreshBotSettings().catch((error) => setSendStatus(error.message, 'error'));
   loadModerationCases(false).catch(() => {
     state.overviewLoaded.cases = false;
   });
@@ -4286,8 +4072,21 @@ function showDashboard(session) {
   }
 }
 
+function renderBotIdentity(identity) {
+  const name = identity?.displayName || 'Bean';
+  const avatar = identity?.avatarUrl || '/assets/bean-icon.png';
+  state.botIdentity = { name, avatar };
+  document.querySelectorAll('[data-bean-name], .activity-head > strong').forEach((label) => {
+    label.textContent = name;
+  });
+  document.querySelectorAll('.ov-bean-avatar img, [data-bean-avatar]').forEach((image) => {
+    image.src = avatar;
+  });
+}
+
 function setBotStatus(isReady, tag) {
-  botStatus.textContent = isReady ? 'Bean online' : 'Bean offline';
+  botStatus.textContent = (state.botIdentity?.name || 'Bean') + (isReady ? ' online' : ' offline');
+  document.querySelector('#overview-bot-status').textContent = botStatus.textContent;
   botStatus.title = isReady && tag ? `Signed in as ${tag}` : '';
   botStatus.classList.toggle('ready', isReady);
   botStatus.classList.toggle('offline', !isReady);
@@ -4354,10 +4153,7 @@ function applySessionPermissions(permissions = {}) {
   featureChannelSettingsForms.forEach((form) => {
     setFormPermission(form, permissions.configure !== false);
   });
-  setFormPermission(botBioForm, permissions.configure !== false);
-  setFormPermission(botPresenceForm, permissions.configure !== false);
-  saveBotAvatarButton.disabled = permissions.configure === false;
-  saveBotBannerButton.disabled = permissions.configure === false;
+  setProfileBusy(state.botProfileBusy);
   renderFeaturePageAvailability();
 }
 
@@ -4430,7 +4226,7 @@ function renderOverviewSummary() {
   if (waiting.length) {
     overviewStateLine.textContent = `${joinWithAnd(waiting)} waiting on you.`;
   } else if (state.overviewLoaded.cases && state.overviewLoaded.scheduled) {
-    overviewStateLine.textContent = 'Nothing is waiting on you. Bean has the room.';
+    overviewStateLine.textContent = 'Nothing is waiting on you.';
   }
 
   renderOverviewNotice();
@@ -4696,7 +4492,7 @@ function renderActivityFeed() {
     activityFeed.append(buildActivityEmptyMessage({
       title: filtered ? 'Nothing in this filter' : 'No activity recorded yet',
       body: filtered
-        ? 'Bean has not logged anything of this kind. Try another filter.'
+        ? 'No entries match this filter. Try another one.'
         : 'Joins, cases, mailbox posts and voice rooms will collect here as they happen.',
       action: filtered ? { label: 'Show everything', onClick: () => selectActivityFilter('') } : null,
     }));
@@ -4729,10 +4525,11 @@ function renderActivityFeed() {
 
     item.className = `activity-item ${activity.type}`;
     avatar.className = 'activity-icon ov-bean-avatar';
-    avatar.innerHTML = '<img src="/assets/bean-icon.png" alt=""><i aria-hidden="true"></i>';
+    avatar.innerHTML = '<img alt=""><i aria-hidden="true"></i>';
+    avatar.firstElementChild.src = state.botIdentity?.avatar || '/assets/bean-icon.png';
     copy.className = 'activity-copy';
     head.className = 'activity-head';
-    author.textContent = 'Bean';
+    author.textContent = state.botIdentity?.name || 'Bean';
     botTag.className = 'ov-bot-tag';
     botTag.textContent = 'APP';
     eventLine.className = 'activity-event-line';
@@ -4762,10 +4559,11 @@ function buildActivityEmptyMessage({ title, body, action }) {
 
   item.className = 'activity-item activity-empty-message';
   avatar.className = 'activity-icon ov-bean-avatar';
-  avatar.innerHTML = '<img src="/assets/bean-icon.png" alt=""><i aria-hidden="true"></i>';
+  avatar.innerHTML = '<img alt=""><i aria-hidden="true"></i>';
+  avatar.firstElementChild.src = state.botIdentity?.avatar || '/assets/bean-icon.png';
   copy.className = 'activity-copy';
   head.className = 'activity-head';
-  author.textContent = 'Bean';
+  author.textContent = state.botIdentity?.name || 'Bean';
   botTag.className = 'ov-bot-tag';
   botTag.textContent = 'APP';
   head.append(author, botTag);
@@ -6480,14 +6278,24 @@ function setGuildIdentity(ping) {
 
 async function refreshServerRail() {
   const session = state.session;
+  const previousIdentity = state.botIdentity;
   if (!session || dashboardView.hidden || document.hidden || serverRailRefreshPending
       || Date.now() - serverRailLastRefreshAt < 2000) return;
   serverRailRefreshPending = true;
   serverRailLastRefreshAt = Date.now();
   try {
     const latest = await api('/api/session', { recoverSession: false });
-    // Update only the icons, preserving the current page and any unsaved work.
     if (state.session !== session || latest.guildId !== session.guildId) return;
+    // Keep a second tab in sync without replacing the editor's draft or a newer save.
+    if (!state.botProfileBusy && state.botIdentity === previousIdentity) {
+      if (latest.botIdentity?.displayName !== session.botIdentity?.displayName
+          || latest.botIdentity?.avatarUrl !== session.botIdentity?.avatarUrl) {
+        session.botIdentity = latest.botIdentity;
+        renderBotIdentity(latest.botIdentity);
+        updatePreview();
+      }
+      setBotStatus(latest.botReady, latest.tag);
+    }
     if (JSON.stringify(latest.guilds) !== JSON.stringify(session.guilds)) {
       session.guilds = latest.guilds;
       renderServerRail(session);
@@ -6530,6 +6338,7 @@ function renderServerRail(session) {
     button.append(tooltip);
     button.addEventListener('click', () => {
       if (active) return;
+      if (hasProfileDraft() && !window.confirm(`Discard your unsaved profile changes for ${state.guildName} and switch servers?`)) return;
       window.sessionStorage.setItem(selectedGuildKey, guild.id);
       window.location.reload();
     });
@@ -6727,7 +6536,7 @@ const dashboardTabTopics = {
   'community-growth': 'How the room is filling up, and what Bean can do to help it along.',
   analytics: 'The slower numbers. Trends worth watching over weeks, not minutes.',
   config: 'Channels, roles, and the wiring behind everything Bean does here.',
-  bot: 'Bean itself. Presence, status, and the knobs that change how it shows up.',
+  bot: 'Customize Bean’s nickname, avatar, banner and bio for this server.',
   messages: 'Write something and send it as Bean. Embeds, plain text, whatever fits.',
   mailbox: 'Updates, news, notices, and everything worth opening.',
   'live-embed': 'Tell the room when you go live. Twitch and YouTube, announced automatically.',
@@ -8356,9 +8165,9 @@ function updatePreview() {
   document.querySelector('#message-webhook-field').hidden = !usesWebhook;
   document.querySelector('#message-webhook-url').required = usesWebhook;
   document.querySelector('#message-webhook-url').disabled = !usesWebhook;
-  document.querySelector('#preview-sender-name').textContent = usesWebhook ? 'Your webhook' : 'Bean';
+  document.querySelector('#preview-sender-name').textContent = usesWebhook ? 'Your webhook' : state.botIdentity?.name || 'Bean';
   document.querySelector('#preview-sender-avatar').hidden = usesWebhook;
-  document.querySelector('#preview-sender-avatar').src = '/assets/bean-icon.png';
+  document.querySelector('#preview-sender-avatar').src = state.botIdentity?.avatar || '/assets/bean-icon.png';
   renderMessageAttachments();
   const color = normalizeMessageColor(payload.color);
   const blocks = payload.blocks.filter((block) => {
@@ -8946,12 +8755,12 @@ function updateWelcomePreview() {
 
 function replaceWelcomePreviewPlaceholders(template) {
   const values = {
-    member: '<@185282790969835520>',
-    displayName: '5noof',
-    username: '5noof',
-    userId: '185282790969835520',
+    member: state.session?.user?.displayName || 'Server member',
+    displayName: state.session?.user?.displayName || 'Server member',
+    username: state.session?.user?.username || 'Member',
+    userId: state.session?.user?.id || '',
     serverName: state.guildName,
-    memberCount: '1,337',
+    memberCount: String(state.session?.guildMemberCount || ''),
     avatarUrl: 'https://cdn.discordapp.com/embed/avatars/0.png',
     createdAt: '14 March 2025',
     joinedAt: 'Today',
@@ -9958,17 +9767,17 @@ function replaceLivePreviewPlaceholders(template) {
   const sharedValues = {
     member: isYouTube
       ? previewSource.discordUserId ? `<@${previewSource.discordUserId}>` : previewName
-      : '<@185282790969835520>',
-    displayName: isYouTube ? previewName : '5noof',
+      : liveFeaturedUserId.value ? '<@' + liveFeaturedUserId.value + '>' : 'Creator',
+    displayName: isYouTube ? previewName : liveFeaturedUserSearch.value || 'Creator',
     avatarUrl: 'https://cdn.discordapp.com/embed/avatars/0.png',
   };
   const values = isYouTube
     ? {
         ...sharedValues,
-        videoTitle: 'Go To Sleep While I Run The Best Restaurant in Town',
-        videoUrl: 'https://www.youtube.com/watch?v=67rGoXhQcvA',
-        videoId: '67rGoXhQcvA',
-        thumbnailUrl: 'https://i.ytimg.com/vi/67rGoXhQcvA/hqdefault.jpg',
+        videoTitle: 'A new upload from ' + previewName,
+        videoUrl: previewChannelUrl,
+        videoId: 'sample',
+        thumbnailUrl: state.session?.guildIconUrl || '/assets/bean-default-banner.png',
         channelHandle: previewHandle,
         channelUrl: previewChannelUrl,
         publishedAt: '26 July 2026',
@@ -9976,10 +9785,10 @@ function replaceLivePreviewPlaceholders(template) {
     : {
         ...sharedValues,
         streamTitle: 'Building something under control',
-        streamUrl: 'https://twitch.tv/5noof',
+        streamUrl: 'https://www.twitch.tv/',
         gameName: 'Just Chatting',
-        twitchUsername: '5noof',
-        previewUrl: 'https://static-cdn.jtvnw.net/previews-ttv/live_user_5noof-1920x1080.jpg',
+        twitchUsername: 'creator',
+        previewUrl: state.session?.guildIconUrl || '/assets/bean-default-banner.png',
       };
 
   return String(template || '').replace(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g, (placeholder, key) =>
@@ -10169,34 +9978,6 @@ function clearSessionToken() {
   } catch {
     // Ignore storage failures; logout still clears the server cookie.
   }
-}
-
-function normalizePresenceStatus(value) {
-  const status = String(value || '').toLowerCase();
-
-  return ['online', 'idle', 'dnd', 'invisible'].includes(status) ? status : 'online';
-}
-
-function normalizeActivityType(value) {
-  const activityType = String(value || '').toLowerCase();
-  const match = ['Watching', 'Playing', 'Listening', 'Competing', 'Streaming'].find(
-    (type) => type.toLowerCase() === activityType,
-  );
-
-  return match || 'Watching';
-}
-
-function normalizePresenceInterval(value) {
-  const interval = Number.parseInt(value, 10);
-
-  return Number.isInteger(interval) && interval >= 5 && interval <= 86400 ? interval : 30;
-}
-
-function updatePresenceUrlVisibility() {
-  const isStreaming = presenceActivityTypeInput.value === 'Streaming';
-
-  presenceUrlField.hidden = !isStreaming;
-  presenceActivityUrlInput.disabled = !isStreaming;
 }
 
 function normalizeBlockSpacing(spacing) {

@@ -1,3 +1,4 @@
+const { fetchGuildChannel } = require('./channels');
 const { getActivityFeed } = require('./activityFeed');
 const { listScheduledMailboxPosts } = require('./mailboxScheduler');
 const { listModerationCases } = require('./moderationCases');
@@ -371,7 +372,7 @@ async function getDashboardNotifications(client, config, after) {
 }
 
 async function getMailboxEngagement(client, config) {
-  const channel = await client.channels.fetch(config.channels.mailbox).catch(() => null);
+  const channel = await fetchGuildChannel(client, config.channels.mailbox, config.guildId);
 
   if (!channel?.messages || typeof channel.messages.fetch !== 'function') {
     return { available: false, messages: 0, reactions: 0, reactedMessages: 0 };
@@ -398,17 +399,7 @@ async function getMailboxEngagement(client, config) {
 }
 
 function getDashboardGuild(client, config) {
-  const cache = client.guilds?.cache;
-
-  if (!cache) return null;
-  if (config.guildId && typeof cache.get === 'function') {
-    const configured = cache.get(config.guildId);
-    if (configured) return configured;
-  }
-
-  return typeof cache.first === 'function'
-    ? cache.first()
-    : collectionValues(cache)[0] || null;
+  return client.guilds?.cache?.get?.(config.guildId) || null;
 }
 
 function memberMatchesQuery(member, query) {

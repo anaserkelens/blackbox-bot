@@ -35,10 +35,10 @@ async function execute(interaction) {
     streamingActivity: {
       details: 'Building something under control',
       state: 'Just Chatting',
-      url: 'https://twitch.tv/5noof',
+      url: 'https://www.twitch.tv/',
     },
-    twitchUsername: '5noof',
-    previewUrl: 'https://static-cdn.jtvnw.net/previews-ttv/live_user_5noof-1920x1080.jpg',
+    twitchUsername: interaction.user.username,
+    previewUrl: interaction.member.displayAvatarURL({ size: 512 }),
     timestamp: new Date(),
   });
 

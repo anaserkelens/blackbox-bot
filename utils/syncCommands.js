@@ -20,21 +20,16 @@ async function syncCommandsForClient(client) {
     return { count: body.length, scope: String(guildIds.length) + ' server(s)' };
   }
 
-  await client.application.commands.set(body);
-  return { count: body.length, guildId: undefined, scope: 'global' };
+  return { count: 0, scope: '0 servers' };
 }
 
 async function registerCommandsWithRest(commands) {
   const body = createCommandPayload(commands);
   const rest = new REST({ version: '10' }).setToken(config.discordToken);
 
-  if (config.guildId) {
-    await rest.put(Routes.applicationGuildCommands(config.clientId, config.guildId), { body });
-    return { count: body.length, guildId: config.guildId, scope: 'guild' };
-  }
-
-  await rest.put(Routes.applicationCommands(config.clientId), { body });
-  return { count: body.length, guildId: undefined, scope: 'global' };
+  if (!config.guildId) throw new Error('Set DISCORD_GUILD_ID to select the server for manual command registration.');
+  await rest.put(Routes.applicationGuildCommands(config.clientId, config.guildId), { body });
+  return { count: body.length, guildId: config.guildId, scope: 'guild' };
 }
 
 module.exports = {

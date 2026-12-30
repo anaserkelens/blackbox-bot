@@ -138,6 +138,7 @@ test('Bean Protection persists settings, escalates message floods, and quarantin
     channels: {
       fetch: async (channelId) => channelId === alertChannelId
         ? {
+          guildId,
           isSendable: () => true,
           send: async (payload) => {
             sentLogs.push(payload);

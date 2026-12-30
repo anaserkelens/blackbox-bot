@@ -94,6 +94,7 @@ function createClient() {
       },
       channels: {
         fetch: async () => ({
+          guildId: '1520000000000000100',
           isSendable: () => true,
           send: async (payload) => {
             sent.push(payload);

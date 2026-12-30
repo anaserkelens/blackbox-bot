@@ -1,3 +1,4 @@
+const { fetchGuildChannel } = require('./channels');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
@@ -64,7 +65,7 @@ async function initializeTempVoiceRooms(client, config) {
   let changed = false;
 
   for (const room of [...state.channels]) {
-    const channel = await client.channels.fetch(room.channelId).catch(() => null);
+    const channel = await fetchGuildChannel(client, room.channelId, config.guildId);
 
     if (!channel || channel.type !== ChannelType.GuildVoice) {
       state.channels = state.channels.filter((item) => item.channelId !== room.channelId);
@@ -165,8 +166,7 @@ async function getTempVoiceOverview(client, config) {
   let changed = false;
 
   for (const room of state.channels) {
-    const channel = client.channels.cache.get(room.channelId)
-      || await client.channels.fetch(room.channelId).catch(() => null);
+    const channel = await fetchGuildChannel(client, room.channelId, config.guildId);
 
     if (!channel || channel.type !== ChannelType.GuildVoice) {
       changed = true;
@@ -219,7 +219,7 @@ async function saveTempVoiceSettings(client, config, input) {
     }
 
     if (client.isReady()) {
-      const channel = await client.channels.fetch(triggerChannelId).catch(() => null);
+      const channel = await fetchGuildChannel(client, triggerChannelId, config.guildId);
 
       if (!channel || channel.type !== ChannelType.GuildVoice) {
         throw new Error('Trigger channel must be an existing voice channel Bean can access.');
@@ -246,8 +246,7 @@ async function deleteTempVoiceRoom(client, config, channelId, reason = 'Deleted 
   }
 
   cancelRoomDeletion(channelId);
-  const channel = client.channels.cache.get(channelId)
-    || await client.channels.fetch(channelId).catch(() => null);
+  const channel = await fetchGuildChannel(client, channelId, config.guildId);
 
   if (channel) {
     await channel.delete(reason);
@@ -276,8 +275,7 @@ async function setTempVoiceRoomLimit(client, config, guildId, userId, channelId,
     return { status: 'not_owner' };
   }
 
-  const channel = client.channels.cache.get(channelId)
-    || await client.channels.fetch(channelId).catch(() => null);
+  const channel = await fetchGuildChannel(client, channelId, config.guildId);
 
   if (!channel || channel.type !== ChannelType.GuildVoice) {
     return { status: 'unavailable' };
@@ -397,8 +395,7 @@ function scheduleRoomDeletion(client, config, channelId) {
       return;
     }
 
-    const channel = client.channels.cache.get(channelId)
-      || await client.channels.fetch(channelId).catch(() => null);
+    const channel = await fetchGuildChannel(client, channelId, config.guildId);
 
     if (!channel) {
       state.channels = state.channels.filter((item) => item.channelId !== channelId);

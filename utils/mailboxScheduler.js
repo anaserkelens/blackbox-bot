@@ -1,3 +1,4 @@
+const { fetchGuildChannel } = require('./channels');
 const crypto = require('node:crypto');
 const { forEachGuild } = require('./guildContext');
 const fs = require('node:fs/promises');
@@ -8,9 +9,10 @@ const { colors, sendStructuredLog } = require('./structuredLog');
 const { recordBotError } = require('./telemetry');
 
 const defaultMailboxSchedulePath = path.join(__dirname, '..', 'data', 'scheduled-mailbox.json');
-let mutationQueue = Promise.resolve();
+const mutationQueues = new Map();
 let schedulerTimer = null;
-let schedulerRunning = false;
+const runningSchedulers = new Set();
+const initializedSchedules = new Set();
 
 function getMailboxScheduleStorageInfo(config) {
   if (config.dashboard.mailboxSchedulePath) {
@@ -142,29 +144,32 @@ async function startMailboxScheduler(client, config) {
     return schedulerTimer;
   }
 
-  await forEachGuild(client, () => recoverPublishingJobs(config));
-  forEachGuild(client, () => runMailboxSchedulerTick(client, config)).catch((error) => {
-    recordBotError('Mailbox scheduler startup', error);
-  });
+  const tick = () => forEachGuild(client, async () => {
+    try {
+      await runMailboxSchedulerTick(client, config);
+    } catch (error) {
+      // Capture storage failures while still in the affected server's context.
+      recordBotError('Mailbox scheduler', error);
+    }
+  }).catch((error) => recordBotError('Mailbox scheduler tick', error));
 
-  schedulerTimer = setInterval(() => {
-    forEachGuild(client, () => runMailboxSchedulerTick(client, config)).catch((error) => {
-      recordBotError('Mailbox scheduler tick', error);
-    });
-  }, 5000);
+  schedulerTimer = setInterval(tick, 5000);
   schedulerTimer.unref?.();
+  await tick();
   return schedulerTimer;
 }
 
 async function runMailboxSchedulerTick(client, config, now = new Date()) {
-  if (schedulerRunning || !client.isReady()) {
+  if (runningSchedulers.has(config.guildId) || !client.isReady()) {
     return [];
   }
 
-  schedulerRunning = true;
+  runningSchedulers.add(config.guildId);
 
   try {
-    const jobs = await claimDueJobs(config, now);
+    const { filePath } = getMailboxScheduleStorageInfo(config);
+    const jobs = await claimDueJobs(config, now, !initializedSchedules.has(filePath));
+    initializedSchedules.add(filePath);
     const results = [];
 
     for (const job of jobs) {
@@ -173,13 +178,15 @@ async function runMailboxSchedulerTick(client, config, now = new Date()) {
 
     return results;
   } finally {
-    schedulerRunning = false;
+    runningSchedulers.delete(config.guildId);
   }
 }
 
-async function claimDueJobs(config, now) {
+async function claimDueJobs(config, now, recoverInterrupted) {
   return mutateSchedule(config, (store) => {
     const due = store.jobs.filter((job) => {
+      // Only the first successful scan of this queue can reclaim interrupted jobs.
+      if (recoverInterrupted && job.status === 'publishing') return true;
       if (!['scheduled', 'failed'].includes(job.status) || job.attempts >= 3) {
         return false;
       }
@@ -193,13 +200,13 @@ async function claimDueJobs(config, now) {
     }
 
     return cloneJson(due);
-  });
+  }, (due) => due.length > 0);
 }
 
 async function publishScheduledJob(client, config, job) {
   try {
     const channelId = job.channelId || config.channels.mailbox;
-    const channel = await client.channels.fetch(channelId).catch(() => null);
+    const channel = await fetchGuildChannel(client, channelId, config.guildId);
 
     if (!channel || typeof channel.isSendable !== 'function' || !channel.isSendable()) {
       throw new Error('The selected Mailbox channel is unavailable or not sendable.');
@@ -235,7 +242,7 @@ async function publishScheduledJob(client, config, job) {
         { name: 'Scheduled For', value: `<t:${Math.floor(new Date(job.scheduledAt).getTime() / 1000)}:F>` },
         { name: 'Message ID', value: message.id },
       ],
-    }, config);
+    }, config).catch((error) => recordBotError('Scheduled Mailbox operation log', error));
 
     return { status: 'sent', job: completed };
   } catch (error) {
@@ -261,29 +268,23 @@ async function publishScheduledJob(client, config, job) {
   }
 }
 
-async function recoverPublishingJobs(config) {
-  return mutateSchedule(config, (store) => {
-    for (const job of store.jobs) {
-      if (job.status === 'publishing') {
-        job.status = 'scheduled';
-        job.nextAttemptAt = new Date().toISOString();
-        job.updatedAt = job.nextAttemptAt;
-      }
-    }
-  });
-}
-
-async function mutateSchedule(config, mutator) {
-  const task = mutationQueue.then(async () => {
+async function mutateSchedule(config, mutator, shouldWrite = () => true) {
+  const { filePath } = getMailboxScheduleStorageInfo(config);
+  const previous = mutationQueues.get(filePath) || Promise.resolve();
+  const task = previous.catch(() => null).then(async () => {
     const store = await readSchedule(config);
     const result = await mutator(store);
 
-    await writeSchedule(config, store);
+    if (shouldWrite(result)) await writeSchedule(config, store);
     return result;
   });
 
-  mutationQueue = task.catch(() => null);
-  return task;
+  mutationQueues.set(filePath, task);
+  try {
+    return await task;
+  } finally {
+    if (mutationQueues.get(filePath) === task) mutationQueues.delete(filePath);
+  }
 }
 
 async function readSchedule(config) {

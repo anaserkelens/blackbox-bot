@@ -1,3 +1,4 @@
+const { fetchGuildChannel } = require('../utils/channels');
 const {
   ActionRowBuilder,
   ButtonBuilder,
@@ -24,7 +25,7 @@ const activeTickets = new Map();
 module.exports = {
   name: Events.InteractionCreate,
   async execute(interaction) {
-    if (config.dashboard.features?.tickets === false) {
+    if (!interaction.guildId || interaction.guildId !== config.guildId || config.dashboard.features?.tickets === false) {
       return;
     }
 
@@ -59,7 +60,7 @@ async function handleTicketCreation(interaction) {
     return;
   }
 
-  const ticketChannel = await interaction.client.channels.fetch(config.channels.tickets).catch(() => null);
+  const ticketChannel = await fetchGuildChannel(interaction.client, config.channels.tickets, interaction.guildId);
 
   if (!ticketChannel?.isTextBased()) {
     await interaction.editReply('Ticket channel was not found.');
@@ -75,7 +76,9 @@ async function handleTicketCreation(interaction) {
 
   await thread.members.add(interaction.user.id);
 
-  const staffRole = await interaction.guild.roles.fetch(config.roles.staff).catch(() => null);
+  const staffRole = config.roles.staff
+    ? await interaction.guild.roles.fetch(config.roles.staff).catch(() => null)
+    : null;
 
   if (staffRole) {
     for (const [memberId] of staffRole.members) {
@@ -104,7 +107,7 @@ async function handleTicketCreation(interaction) {
     components: [new ActionRowBuilder().addComponents(closeButton)],
   });
 
-  await sendStructuredLog(interaction.client, config.channels.operationLog, {
+  await sendStructuredLog(interaction.client, config.channels.ticketLogs, {
     title: 'Support Ticket Created',
     emoji: '🎫',
     color: colors.success,
@@ -158,7 +161,7 @@ async function handleTicketClose(interaction) {
     .map((message) => `[${message.createdAt.toLocaleString()}] ${message.author.tag}: ${message.content}`)
     .join('\n');
 
-  await sendStructuredLog(interaction.client, config.channels.operationLog, {
+  await sendStructuredLog(interaction.client, config.channels.ticketLogs, {
     title: 'Support Ticket Closed',
     emoji: '🔒',
     color: colors.danger,

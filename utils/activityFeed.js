@@ -44,10 +44,11 @@ async function recordActivity(config, input) {
   return mutateActivityFeed(config, (store) => {
     const item = normalizeActivity(input);
 
-    if (!item) {
+    if (!item || (item.guildId && config.guildId && item.guildId !== config.guildId)) {
       return null;
     }
 
+    item.guildId ||= config.guildId || null;
     store.items.unshift(item);
     store.items = store.items.slice(0, maximumActivityItems);
     return item;
@@ -66,6 +67,7 @@ async function getActivityFeed(config, options = {}) {
   }
 
   const items = store.items.filter((item) => {
+    if (item.guildId && config.guildId && item.guildId !== config.guildId) return false;
     if (!options.includeHidden && !item.visibleInFeed) {
       return false;
     }
@@ -89,6 +91,7 @@ async function getActivityFeedSummary(config, options = {}) {
   const counts = { days, join: 0, leave: 0, moderation: 0, mailbox: 0, voice: 0 };
 
   for (const item of store.items) {
+    if (item.guildId && config.guildId && item.guildId !== config.guildId) continue;
     if (counts[item.type] === undefined) {
       continue;
     }

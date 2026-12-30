@@ -20,7 +20,7 @@
           <div class="brand-lockup">
             <img class="bean-mark" src="/assets/bean-icon.png" alt="" />
             <div>
-              <p class="eyebrow" data-guild-name>The Corner</p>
+              <p class="eyebrow" data-guild-name>Bean</p>
               <h1>Bean Dashboard</h1>
             </div>
           </div>
@@ -82,7 +82,7 @@
         <div class="dashboard-layout">
           <nav class="dashboard-tabs" aria-label="Dashboard spaces">
             <div class="guild-header">
-              <strong class="guild-header-name" data-guild-name>The Corner</strong>
+              <strong class="guild-header-name" data-guild-name>Bean</strong>
               <small class="guild-header-members">
                 <i class="fa-solid fa-user-group" aria-hidden="true"></i>
                 <span data-guild-members>Members: —</span>
@@ -259,7 +259,7 @@
                     </span>
                     <div class="ov-message-content">
                       <header class="ov-message-head">
-                        <strong>Bean</strong>
+                        <strong data-bean-name>Bean</strong>
                         <span class="ov-bot-tag">APP</span>
                         <time id="journal-date">Today</time>
                       </header>
@@ -275,7 +275,7 @@
                   <article id="overview-notice" class="ov-bean-message ov-notice-message" aria-live="polite" hidden>
                     <span class="ov-message-avatar ov-bean-avatar"><img src="/assets/bean-icon.png" alt="" /><i aria-hidden="true"></i></span>
                     <div class="ov-message-content">
-                      <header class="ov-message-head"><strong>Bean</strong><span class="ov-bot-tag">APP</span><time>Just now</time></header>
+                      <header class="ov-message-head"><strong data-bean-name>Bean</strong><span class="ov-bot-tag">APP</span><time>Just now</time></header>
                       <div class="ov-notice">
                         <span id="overview-notice-icon" class="ov-notice-icon" aria-hidden="true"></span>
                         <div class="ov-notice-copy"><strong id="overview-notice-title"></strong><p id="overview-notice-message"></p></div>
@@ -300,10 +300,10 @@
 
               <aside class="ov-rail" aria-label="Overview members">
                 <section class="ov-rail-section ov-rail-bean">
-                  <p class="ov-rail-heading">Bean — online</p>
+                  <p class="ov-rail-heading" id="overview-bot-status">Connecting</p>
                   <button class="ov-member-row" type="button" data-tab-link="bot">
-                    <span class="ov-member-avatar"><img src="/assets/bean-icon.png" alt="" /><i aria-hidden="true"></i></span>
-                    <span><strong>Bean</strong><small>Managing this server</small></span>
+                    <span class="ov-member-avatar"><img data-bean-avatar src="/assets/bean-icon.png" alt="" /><i aria-hidden="true"></i></span>
+                    <span><strong data-bean-name>Bean</strong><small>Managing this server</small></span>
                   </button>
                 </section>
                 <section class="ov-rail-section ov-rail-joins">
@@ -743,7 +743,7 @@
           <section class="dashboard-panel member-search-hero">
             <div>
               <p class="eyebrow">Member Profiles</p>
-              <h2>Find someone in the corner</h2>
+              <h2>Find a member</h2>
               <p class="muted">Search a display name, username, or Discord ID to gather their history in one place.</p>
             </div>
             <form id="member-search-form" class="member-search-form">
@@ -1053,7 +1053,7 @@
                   <span id="growth-season-end" class="status-pill">Loading</span>
                 </div>
                 <p class="muted">Starting a new season archives the current leaders and resets seasonal traits. Lifetime growth and achievements remain.</p>
-                <label class="field">New season name<input id="growth-new-season-name" maxlength="60" placeholder="Autumn in the Corner" required /></label>
+                <label class="field">New season name<input id="growth-new-season-name" maxlength="60" placeholder="Autumn season" required /></label>
                 <label class="field">Ends on<input id="growth-new-season-end" type="date" required /></label>
                 <button id="start-growth-season" class="secondary" type="submit">Start new season</button>
               </form>
@@ -1072,7 +1072,7 @@
           <section class="dashboard-panel analytics-hero">
             <div>
               <p class="eyebrow">Community Analytics</p>
-              <h2>The rhythm of the corner</h2>
+              <h2>Server activity</h2>
               <p class="muted">Growth, voice activity, Mailbox response, moderation patterns, and active members at a glance.</p>
             </div>
             <div class="toolbar-actions">
@@ -1602,7 +1602,7 @@
               </label>
               <div class="feature-requirement-list">
                 <div><span><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Ticket log</span><strong data-feature-binding="channels.ticketLogs">Checking</strong></div>
-                <div><span><i class="fa-solid fa-user-shield" aria-hidden="true"></i> Moderator role</span><strong data-feature-binding="roles.moderator">Checking</strong></div>
+                <div><span><i class="fa-solid fa-user-shield" aria-hidden="true"></i> Staff role</span><strong data-feature-binding="roles.staff">Checking</strong></div>
               </div>
               <button type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save ticket destination</button>
               <button class="secondary feature-settings-link feature-secondary-link" type="button" data-tab-link="audit-logging"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Configure ticket logging</button>
@@ -2250,7 +2250,7 @@
                 <div class="form-grid">
                   <label class="field">
                     Footer text
-                    <input id="live-footer-text" maxlength="2048" placeholder="The Corner" />
+                    <input id="live-footer-text" maxlength="2048" placeholder="Your server" />
                   </label>
 
                   <label class="field">
@@ -2425,7 +2425,7 @@
                   </div>
                   <div class="access-level-list">
                     <div><strong>Founder / Owner</strong><span>Everything, including access configuration.</span></div>
-                    <div><strong>Staff</strong><span>Configuration, builders, publishing, moderation, and bot settings.</span></div>
+                    <div><strong>Staff</strong><span>Configuration, builders, publishing and moderation.</span></div>
                     <div><strong>Moderator</strong><span>Members, cases, tickets, and voice-room actions.</span></div>
                   </div>
                   <p class="config-access-note">Dashboard access follows these existing Discord roles. The configured bot owner always receives Founder access.</p>
@@ -2455,129 +2455,71 @@
             <section class="dashboard-panel bot-identity-panel bot-settings-card">
               <div class="toolbar-row">
                 <div class="bot-card-heading">
-                  <h2>Bean Profile</h2>
-                  <span id="bot-profile-tag" class="muted">Loading profile</span>
+                  <p class="eyebrow" id="bot-profile-state" aria-live="polite">Server profile</p>
+                  <h2 data-guild-name>Selected server</h2>
                 </div>
                 <button id="refresh-bot" class="secondary" type="button">Refresh</button>
               </div>
-
               <div class="bot-banner-frame">
-                <img id="bot-banner-preview" alt="Bot banner preview" hidden />
+                <img id="bot-banner-preview" alt="Server banner preview" hidden />
                 <span id="bot-banner-placeholder">No banner set</span>
               </div>
-
               <div class="bot-avatar-row">
-                <img id="bot-avatar-preview" class="bot-avatar-preview" alt="Bot avatar preview" hidden />
+                <img id="bot-avatar-preview" class="bot-avatar-preview" alt="Server avatar preview" hidden />
                 <div>
                   <strong id="bot-profile-name">Bean</strong>
-                  <span id="bot-profile-id" class="muted">Waiting for Discord</span>
+                  <span id="bot-profile-tag" class="muted">Loading profile</span>
+                  <span id="bot-profile-id" class="muted"></span>
                 </div>
+              </div>
+              <p id="bot-profile-bio" dir="auto" hidden></p>
+              <div class="bot-reset-panel">
+                <p class="muted">Restore Bean’s original blue artwork and use the Discord account’s name and bio in this server only.</p>
+                <button type="button" class="secondary" data-reset-profile="all" disabled>Reset server profile</button>
               </div>
             </section>
 
-            <section class="dashboard-panel bot-image-panel bot-settings-card">
+            <section class="dashboard-panel bot-settings-card" id="bot-profile-editor">
               <div class="bot-card-heading">
-                <h2>Profile Images</h2>
-                <span class="muted">Update Bean's Discord avatar and banner.</span>
+                <h2>Customize Bean</h2>
+                <span id="bot-profile-scope" class="muted">Changes apply only to the selected server.</span>
               </div>
-
-              <div class="bot-upload-grid">
-                <div class="bot-upload-row">
-                  <label class="field">
-                    Avatar
-                    <input id="bot-avatar-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
-                  </label>
-                  <button id="save-bot-avatar" type="button">Update Avatar</button>
-                </div>
-
-                <div class="bot-upload-row">
-                  <label class="field">
-                    Banner
-                    <input id="bot-banner-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
-                  </label>
-                  <button id="save-bot-banner" type="button">Update Banner</button>
-                </div>
-              </div>
-            </section>
-
-            <section class="dashboard-panel bot-bio-panel bot-settings-card">
-              <div class="bot-card-heading">
-                <h2>Bio</h2>
-                <span class="muted">Shared across all servers. Only Bean’s owner can change the bot profile and presence.</span>
-              </div>
-
-              <form id="bot-bio-form" class="bot-bio-form">
-                <label class="field">
-                  About the bot
-                  <textarea
-                    id="bot-bio"
-                    class="bot-bio-input"
-                    maxlength="400"
-                    placeholder="Tell the community what this bot does."
-                  ></textarea>
+              <form id="bot-nickname-form" class="bot-upload-row">
+                <label class="field">Server nickname
+                  <input id="bot-nickname" type="text" maxlength="32" autocomplete="off" placeholder="Bean" />
                 </label>
-
-                <div class="action-row">
-                  <span id="bot-bio-count" class="muted">0 / 400</span>
-                  <button id="save-bot-bio" type="submit">Update Bio</button>
+                <div class="bot-edit-actions">
+                  <button type="button" class="secondary" data-reset-profile="nickname">Reset name</button>
+                  <button type="submit">Save name</button>
                 </div>
+                <small class="muted">Discord keeps the same username and tag across servers.</small>
               </form>
-            </section>
-
-            <section class="dashboard-panel bot-presence-panel">
-              <div class="toolbar-row">
-                <div class="bot-card-heading">
-                  <h2>Presence</h2>
-                  <span class="muted">Control Bean's status and rotating activity text.</span>
+              <div class="bot-upload-row">
+                <label class="field">Avatar
+                  <input id="bot-avatar-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
+                </label>
+                <div class="bot-edit-actions">
+                  <button class="secondary" data-reset-profile="avatar" type="button"><img loading="lazy" src="/assets/bean-default-avatar.png" alt="" /> Reset avatar</button>
+                  <button id="save-bot-avatar" type="button">Save avatar</button>
                 </div>
-                <span id="presence-storage-status" class="status-pill">Checking storage</span>
               </div>
-
-              <form id="bot-presence-form" class="bot-presence-form">
-                <label class="field">
-                  Status
-                  <select id="presence-status">
-                    <option value="online">Online</option>
-                    <option value="idle">Idle</option>
-                    <option value="dnd">Do Not Disturb</option>
-                    <option value="invisible">Invisible</option>
-                  </select>
+              <div class="bot-upload-row">
+                <label class="field">Banner
+                  <input id="bot-banner-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
                 </label>
-
-                <label class="field">
-                  Activity
-                  <select id="presence-activity-type">
-                    <option value="Watching">Watching</option>
-                    <option value="Playing">Playing</option>
-                    <option value="Listening">Listening</option>
-                    <option value="Competing">Competing</option>
-                    <option value="Streaming">Streaming</option>
-                  </select>
-                </label>
-
-                <label class="field">
-                  Rotation interval (seconds)
-                  <input id="presence-rotation-seconds" type="number" min="5" max="86400" step="1" />
-                </label>
-
-                <label id="presence-url-field" class="field" hidden>
-                  Streaming URL
-                  <input id="presence-activity-url" type="url" placeholder="https://twitch.tv/..." />
-                </label>
-
-                <div class="presence-activities span-2">
-                  <div class="presence-activities-header">
-                    <div>
-                      <h3>Activity texts</h3>
-                      <p class="muted">Shown in order, one at a time.</p>
-                    </div>
-                    <button id="add-presence-activity" type="button">Add Activity</button>
-                  </div>
-                  <div id="presence-activity-list" class="presence-activity-list"></div>
+                <div class="bot-edit-actions">
+                  <button class="secondary" data-reset-profile="banner" type="button"><img loading="lazy" src="/assets/bean-default-banner.png" alt="" /> Reset banner</button>
+                  <button id="save-bot-banner" type="button">Save banner</button>
                 </div>
-
-                <div class="action-row span-2">
-                  <button id="save-bot-presence" type="submit">Save Rotation</button>
+              </div>
+              <form id="bot-bio-form" class="bot-bio-form">
+                <label class="field">Server bio
+                  <textarea id="bot-bio" class="bot-bio-input" maxlength="190" placeholder="Tell this community what Bean does."></textarea>
+                </label>
+                <div class="bot-edit-actions">
+                  <span id="bot-bio-count" class="muted">0 / 190</span>
+                  <button type="button" class="secondary" data-reset-profile="bio">Reset bio</button>
+                  <button id="save-bot-bio" type="submit">Save bio</button>
                 </div>
               </form>
             </section>

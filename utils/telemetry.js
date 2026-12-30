@@ -1,7 +1,16 @@
+const { getCurrentGuildId } = require('./guildContext');
+
 const startedAt = new Date();
-const recentErrors = [];
-let apiRequestCount = 0;
-let lastApiRequestAt = null;
+const guildTelemetry = new Map();
+
+function currentTelemetry() {
+  const id = getCurrentGuildId();
+  if (!guildTelemetry.has(id)) {
+    guildTelemetry.set(id, { recentErrors: [], apiRequestCount: 0, lastApiRequestAt: null });
+  }
+  return guildTelemetry.get(id);
+}
+
 let consoleCaptureInstalled = false;
 
 function installConsoleErrorCapture() {
@@ -21,6 +30,7 @@ function installConsoleErrorCapture() {
 function recordBotError(source, error) {
   const message = normalizeError(error);
 
+  const { recentErrors } = currentTelemetry();
   recentErrors.unshift({
     id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
     source: String(source || 'Application').slice(0, 80),
@@ -31,11 +41,13 @@ function recordBotError(source, error) {
 }
 
 function recordApiRequest() {
-  apiRequestCount += 1;
-  lastApiRequestAt = new Date().toISOString();
+  const telemetry = currentTelemetry();
+  telemetry.apiRequestCount += 1;
+  telemetry.lastApiRequestAt = new Date().toISOString();
 }
 
 function getTelemetrySnapshot(client) {
+  const { recentErrors, apiRequestCount, lastApiRequestAt } = currentTelemetry();
   const uptimeSeconds = Math.max(0, Math.floor(process.uptime()));
   const discordReady = Boolean(client.isReady());
   const latency = Number(client.ws?.ping);
@@ -55,7 +67,6 @@ function getTelemetrySnapshot(client) {
     discord: {
       ready: discordReady,
       latencyMs: Number.isFinite(latency) && latency >= 0 ? Math.round(latency) : null,
-      guilds: client.guilds?.cache?.size || 0,
       userTag: client.user?.tag || null,
     },
     api: {

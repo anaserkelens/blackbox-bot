@@ -147,7 +147,7 @@ async function sendStructuredLog(client, channelId, options, runtimeConfig = con
     });
   }
 
-  const channel = await fetchSendableChannel(client, channelId);
+  const channel = await fetchSendableChannel(client, channelId, runtimeConfig.guildId);
 
   if (!channel) {
     return false;

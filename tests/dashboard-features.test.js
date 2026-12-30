@@ -33,6 +33,7 @@ const {
   runMailboxSchedulerTick,
 } = require('../utils/mailboxScheduler');
 const { recordModerationCase } = require('../utils/moderationCases');
+const { runWithGuild } = require('../utils/guildContext');
 const { recordBotError } = require('../utils/telemetry');
 const { createTempVoiceRoomName } = require('../utils/tempVoiceRooms');
 
@@ -264,6 +265,7 @@ test('member profiles combine Discord, cases, rooms, joins, and Bean interaction
       cache: new Map(),
       fetch: async (id) => id === featureConfig.channels.mailbox
         ? {
+            guildId,
             messages: {
               fetch: async () => new Map([
                 ['message-1', {
@@ -551,9 +553,9 @@ test('authenticated dashboard APIs expose health, activity, and the schedule que
     method: 'POST',
     body: { password: config.dashboard.password },
   });
-  const headers = { Authorization: `Bearer ${login.data.sessionToken}` };
+  const headers = { Authorization: `Bearer ${login.data.sessionToken}`, 'X-Bean-Guild-Id': guild.id };
 
-  recordBotError('Dashboard test', new Error('Expected test error'));
+  runWithGuild(guild.id, () => recordBotError('Dashboard test', new Error('Expected test error')));
   const health = await fetchJson(`${baseUrl}/api/dashboard-health`, { headers });
 
   assert.equal(health.response.status, 200);
@@ -851,6 +853,8 @@ test('authenticated dashboard APIs expose health, activity, and the schedule que
   assert.equal(youtubeEmbed.data.settings.content, '<@&1520828024533159936>');
   assert.equal(youtubeEmbed.data.settings.buttons[0].label, 'Watch on YouTube');
 
+  const creatorId = youtubeEmbed.data.settings.sources[0].discordUserId;
+  guild.members.cache.set(creatorId, { id: creatorId, guild });
   const savedYouTubeEmbed = await fetchJson(`${baseUrl}/api/youtube-embed`, {
     method: 'PUT',
     headers,

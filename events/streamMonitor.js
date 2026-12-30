@@ -1,3 +1,4 @@
+const { fetchGuildChannel } = require('../utils/channels');
 const { ActivityType, Events } = require('discord.js');
 
 const { config } = require('../utils/config');
@@ -72,7 +73,7 @@ async function handleStreamAnnouncement(oldPresence, member, streamingActivity, 
 
   try {
     const channelId = settings.channelId || config.channels.streamAnnouncements;
-    const channel = await client.channels.fetch(channelId);
+    const channel = await fetchGuildChannel(client, channelId, member.guild.id);
 
     if (!channel?.isSendable()) {
       throw new Error('Stream announcement channel is not sendable.');

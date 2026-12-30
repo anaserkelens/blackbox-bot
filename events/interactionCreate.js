@@ -8,6 +8,7 @@ const { canUseModerationCommand } = require('../utils/moderationActions');
 const name = Events.InteractionCreate;
 
 async function execute(interaction) {
+  if (!interaction.guildId || interaction.guildId !== config.guildId) return;
   if (interaction.isButton() && interaction.customId.startsWith('bean-quarantine:')) {
     await handleQuarantineReviewButton(interaction);
     return;

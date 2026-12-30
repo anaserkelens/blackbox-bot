@@ -34,7 +34,8 @@ async function listReactionRoleMappings(client, config) {
   const mappings = await loadReactionRoleMappings(config);
   const guild = getGuild(client, config.guildId);
 
-  return Promise.all(mappings.map(async (mapping) => {
+  const localMappings = mappings.filter((mapping) => mapping.guildId === config.guildId);
+  return Promise.all(localMappings.map(async (mapping) => {
     const channel = guild
       ? await guild.channels?.fetch?.(mapping.channelId).catch(() => null)
       : null;
@@ -155,7 +156,7 @@ async function deleteReactionRoleMapping(client, config, mappingId) {
   return queueMutation(async () => {
     const id = String(mappingId || '').trim();
     const mappings = await loadReactionRoleMappings(config);
-    const mapping = mappings.find((entry) => entry.id === id);
+    const mapping = mappings.find((entry) => entry.id === id && entry.guildId === config.guildId);
 
     if (!mapping) {
       throw createPublicError('Reaction-role mapping was not found.', 'MAPPING_NOT_FOUND');
@@ -181,7 +182,7 @@ async function deleteReactionRoleMapping(client, config, mappingId) {
 
 async function syncReactionRoleMappings(client, config, guildId = null) {
   const mappings = (await loadReactionRoleMappings(config))
-    .filter((mapping) => !guildId || mapping.guildId === guildId);
+    .filter((mapping) => mapping.guildId === config.guildId && (!guildId || mapping.guildId === guildId));
   const results = [];
 
   for (const mapping of mappings) {

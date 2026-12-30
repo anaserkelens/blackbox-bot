@@ -104,7 +104,7 @@ const processedNativeExecutions = new Map();
 const storeCache = new Map();
 let mutationQueue = Promise.resolve();
 let lastTrackerPruneAt = 0;
-let emergencySweepRunning = false;
+const emergencySweeps = new Set();
 
 function getProtectionStorageInfo(config) {
   if (config.dashboard?.protectionPath) {
@@ -568,11 +568,11 @@ async function restoreEmergencySafetyProfile(client, config, options = {}) {
 }
 
 async function processEmergencyExpiration(client, config) {
-  if (emergencySweepRunning) {
+  if (emergencySweeps.has(config.guildId)) {
     return null;
   }
 
-  emergencySweepRunning = true;
+  emergencySweeps.add(config.guildId);
 
   try {
     const store = await loadProtectionStore(config);
@@ -595,7 +595,7 @@ async function processEmergencyExpiration(client, config) {
       return null;
     }
 
-    return restoreEmergencySafetyProfile(client, config, {
+    return await restoreEmergencySafetyProfile(client, config, {
       actor: client.user,
       reason: interruptedActivation
         ? `${store.emergency.profileName} activation was interrupted and rolled back automatically.`
@@ -605,7 +605,7 @@ async function processEmergencyExpiration(client, config) {
       force: true,
     });
   } finally {
-    emergencySweepRunning = false;
+    emergencySweeps.delete(config.guildId);
   }
 }
 
@@ -1625,15 +1625,7 @@ function isExemptMember(member, config) {
 }
 
 function getConfiguredGuild(client, config) {
-  if (!client?.guilds?.cache) {
-    return null;
-  }
-
-  if (config.guildId) {
-    return client.guilds.cache.get(config.guildId) || null;
-  }
-
-  return client.guilds.cache.first?.() || [...client.guilds.cache.values()][0] || null;
+  return client?.guilds?.cache?.get(config.guildId) || null;
 }
 
 async function mutateStore(config, mutator) {
