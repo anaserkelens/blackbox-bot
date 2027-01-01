@@ -2,14 +2,16 @@ const { fetchGuildChannel } = require('./channels');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-const { ChannelType, PermissionFlagsBits } = require('discord.js');
+const { ChannelType, OverwriteType, PermissionFlagsBits } = require('discord.js');
 const { recordActivity } = require('./activityFeed');
+const { loadProtectionStore } = require('./beanProtection');
 const { buildRoomPanel, closedRoomPanel, getRoomAccess, updateRoomDM } = require('./tempVoicePanel');
 
 const defaultTempVoicePath = path.join(__dirname, '..', 'data', 'temporary-voice.json');
 const roomTimers = new Map();
 const creationLocks = new Set();
 const pendingChanges = new Set();
+const guestPermissions = ['ViewChannel', 'Connect'];
 const stateCache = new Map();
 let stateQueue = Promise.resolve();
 
@@ -296,6 +298,91 @@ async function changeRoomAccess(config, room, channel, action) {
   return { status: 'updated', room, channel: await channel.fetch(true) };
 }
 
+function guestId(value) {
+  const match = /^(?:<@!?(\d{17,20})>|(\d{17,20}))$/.exec(String(value ?? '').trim());
+  if (!match) return null;
+  const id = match[1] || match[2];
+  return id[0] !== '0' && BigInt(id) <= 18446744073709551615n ? id : null;
+}
+
+// Restore only the access the guest would have had without Bean's room lock.
+// In particular, a member-level allow must not override a server or role denial.
+function guestOverrides(room, channel, member) {
+  const { everyone, member: personal, roles } = channel.overwritesFor(member);
+  const grant = [];
+  for (const key of guestPermissions) {
+    const bit = PermissionFlagsBits[key];
+    if (personal?.deny.has(bit, false)) return null;
+    if (personal?.allow.has(bit, false) || roles.some((role) => role.allow.has(bit, false))) continue;
+    if (roles.some((role) => role.deny.has(bit, false))) return null;
+    const denied = everyone?.deny.has(bit, false);
+    if (denied && !Object.hasOwn(room.restore, key)) return null;
+    const allowed = denied ? room.restore[key] : everyone?.allow.has(bit, false);
+    if (!allowed && !member.permissions.has(bit)) return null;
+    grant.push(key);
+  }
+  return grant;
+}
+
+async function changeGuestAccess(config, room, channel, action, value) {
+  const id = guestId(value);
+  if (!id) return { status: 'invalid_guest' };
+  if (id === room.ownerId) return { status: 'guest_owner' };
+  const add = action === 'add';
+  const saved = room.guests[id];
+  if (!add && !saved) return { status: 'guest_missing' };
+  if (add && saved) return { status: 'guest_exists' };
+
+  const guild = channel.guild;
+  let member;
+  if (add) {
+    if (!Object.hasOwn(room.restore, 'Connect')) return { status: 'lock_required' };
+    member = await guild.members.fetch({ user: id, force: true }).catch((error) => {
+      if (error.code === 10007 || error.code === 10013) return null;
+      throw error;
+    });
+    if (!member || member.guild.id !== room.guildId || member.id !== id) return { status: 'unknown_guest' };
+    if (member.user.bot) return { status: 'guest_bot' };
+    const { settings } = await loadProtectionStore(config);
+    if (member.pending || member.isCommunicationDisabled() || member.roles.cache.has(settings.quarantineRoleId)) {
+      return { status: 'guest_restricted' };
+    }
+  }
+
+  // The host may have left or a moderator may have changed permissions while the form was open.
+  const fresh = await channel.fetch(true);
+  if (fresh?.guildId !== room.guildId || fresh.id !== room.channelId || fresh.type !== ChannelType.GuildVoice) {
+    return { status: 'unavailable' };
+  }
+  if (guild.voiceStates.cache.get(room.ownerId)?.channelId !== room.channelId) return { status: 'disconnected' };
+  const manager = fresh.permissionOverwrites;
+  const reason = `Temporary room guest access ${add ? 'granted' : 'revoked'} by ${room.ownerId}`;
+  if (add) {
+    if (!getRoomAccess(fresh).locked) return { status: 'lock_required' };
+    const grant = guestOverrides(room, fresh, member);
+    if (!grant) return { status: 'guest_restricted' };
+    if (!grant.length || fresh.permissionsFor(member).has(guestPermissions)) return { status: 'guest_exists' };
+    const changes = Object.fromEntries(grant.map((key) => [key, true]));
+    await manager.edit(member, changes, { reason });
+    await mutateState(config, () => { room.guests[id] = grant; });
+  } else {
+    // The guest may have left the server. An explicit member type allows
+    // cleanup by ID without fetching them or accidentally targeting a role.
+    const current = manager.cache.get(id);
+    const keys = saved.filter((key) => current?.allow.has(key, false));
+    const granted = keys.reduce((bits, key) => bits | PermissionFlagsBits[key], 0n);
+    if (keys.length && current.deny.bitfield === 0n && current.allow.bitfield === granted) {
+      await manager.delete(id, reason);
+    } else if (keys.length) {
+      await manager.edit(id, Object.fromEntries(keys.map((key) => [key, null])), {
+        type: OverwriteType.Member, reason,
+      });
+    }
+    await mutateState(config, () => { delete room.guests[id]; });
+  }
+  return { status: 'updated', room, channel: fresh };
+}
+
 async function controlTempVoiceRoom(client, config, guildId, userId, channelId, action, value) {
   if (pendingChanges.has(channelId)) return { status: 'busy' };
   pendingChanges.add(channelId);
@@ -321,12 +408,16 @@ async function controlTempVoiceRoom(client, config, guildId, userId, channelId, 
     } else if (['lock', 'unlock', 'hide', 'show'].includes(action)) {
       updated = await changeRoomAccess(config, room, await channel.fetch(true), action);
       if (updated.status !== 'updated') return updated;
+    } else if (action === 'add' || action === 'revoke') {
+      updated = await changeGuestAccess(config, room, channel, action, value);
+      if (updated.status !== 'updated') return updated;
     } else {
       return { status: 'unavailable' };
     }
 
     const setting = {
       rename: 'name', limit: 'member limit', lock: 'lock', unlock: 'lock', hide: 'visibility', show: 'visibility',
+      add: 'guest list', revoke: 'guest list',
     }[action];
     await recordActivity(config, {
       type: 'voice',
@@ -393,6 +484,7 @@ async function createRoom(config, options) {
       guildId: guild.id,
       ownerId: member.id,
       restore: {},
+      guests: {},
       createdAt: new Date().toISOString(),
     };
 
@@ -573,6 +665,10 @@ function normalizeState(input, defaults) {
           guildId: String(room.guildId),
           ownerId: String(room.ownerId),
           panelMessageId: /^\d{17,20}$/.test(String(room.panelMessageId)) ? String(room.panelMessageId) : null,
+          guests: Object.fromEntries(Object.entries(room.guests || {})
+            .filter(([id, keys]) => guestId(id) === id && id !== room.ownerId && Array.isArray(keys))
+            .map(([id, keys]) => [id, guestPermissions.filter((key) => keys.includes(key))])
+            .filter(([, keys]) => keys.length)),
           restore: Object.fromEntries(['Connect', 'ViewChannel']
             .filter((key) => room.restore?.[key] === true || room.restore?.[key] === null)
             .map((key) => [key, room.restore[key]])),

@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { ChannelType, MessageFlags, PermissionsBitField } = require('discord.js');
+const { ChannelType, Collection, ComponentType, GuildChannel, MessageFlags, PermissionsBitField } = require('discord.js');
 
 process.env.DISCORD_TOKEN = 'test-token';
 process.env.DISCORD_GUILD_ID = '111111111111111111';
@@ -48,7 +48,15 @@ async function setup(t, { blocked, secondary, denied = [], allowed = [] } = {}) 
   };
   const guild = {
     id, name: 'HOME SOIL', roles: { everyone: { id } },
-    members: { me: client.user, cache: new Map() },
+    members: {
+      me: client.user, cache: new Map(), resolve: (member) => member,
+      async fetch({ user, force }) {
+        assert.equal(force, true);
+        const found = this.cache.get(user);
+        if (!found) throw Object.assign(new Error('Unknown member'), { code: 10007 });
+        return found;
+      },
+    },
     voiceStates: { cache: new Map() },
     channels: { create: async (options) => {
       channel.name = options.name;
@@ -57,13 +65,23 @@ async function setup(t, { blocked, secondary, denied = [], allowed = [] } = {}) 
     } },
   };
   client.guilds.cache.set(id, guild);
-  const permissions = new Map([[id, { deny: new PermissionsBitField(denied), allow: new PermissionsBitField(allowed) }]]);
+  const permissions = new Map([[id, { id, deny: new PermissionsBitField(denied), allow: new PermissionsBitField(allowed) }]]);
+  const basePermissions = new PermissionsBitField(['ViewChannel', 'Connect', 'Speak']);
+  const guest = {
+    id: otherId, guild, displayName: 'Harper', user: { id: otherId, bot: false },
+    permissions: basePermissions, isCommunicationDisabled: () => false,
+    roles: { cache: new Collection([[id, { id, permissions: basePermissions }]]) },
+  };
+  guild.members.cache.set(otherId, guest);
   const channel = {
     id: roomId, guildId: id, guild, client, type: ChannelType.GuildVoice, members: new Map(), userLimit: 0,
+    overwritesFor: GuildChannel.prototype.overwritesFor,
+    permissionsFor(target) { return GuildChannel.prototype.memberPermissions.call(this, target, true); },
     permissionOverwrites: {
       cache: permissions,
       async edit(target, values) {
-        const original = permissions.get(target.id);
+        const targetId = typeof target === 'string' ? target : target.id;
+        const original = permissions.get(targetId);
         const allow = new PermissionsBitField(original?.allow.bitfield);
         const deny = new PermissionsBitField(original?.deny.bitfield);
         for (const [key, value] of Object.entries(values)) {
@@ -72,7 +90,11 @@ async function setup(t, { blocked, secondary, denied = [], allowed = [] } = {}) 
           if (value === true) allow.add(key);
           if (value === false) deny.add(key);
         }
-        permissions.set(target.id, { allow, deny });
+        permissions.set(targetId, { id: targetId, allow, deny });
+        return channel;
+      },
+      async delete(targetId) {
+        permissions.delete(targetId);
         return channel;
       },
     },
@@ -106,7 +128,11 @@ async function setup(t, { blocked, secondary, denied = [], allowed = [] } = {}) 
       client, user: { id: userId }, guildId, message: { id: messageId, author: { id: author } },
       customId: customId || `bean-room:${id}:${roomId}:${action}`,
       isButton: () => value === undefined, isModalSubmit: () => value !== undefined, isFromMessage: () => true,
-      fields: { getTextInputValue: () => value },
+      fields: {
+        getTextInputValue: () => value,
+        getField: () => ({ type: action === 'revoke' ? ComponentType.StringSelect : ComponentType.TextInput }),
+        getStringSelectValues: () => [value],
+      },
       async deferUpdate() { this.deferred = true; },
       async editReply(payload) { this.panel = payload; },
       async showModal(modal) { this.modal = modal.toJSON(); },
@@ -127,7 +153,7 @@ async function setup(t, { blocked, secondary, denied = [], allowed = [] } = {}) 
     await runWithGuild(id, () => command.execute(interaction));
     return interaction.result;
   }
-  return { client, guild, channel, member, sent, edits, press, slash, permissions, scoped };
+  return { client, guild, channel, member, guest, sent, edits, press, slash, permissions, scoped };
 }
 
 const buttons = (panel) => panel.components.flatMap((row) => row.toJSON().components);
@@ -164,6 +190,13 @@ test('one DM follows a successful move, with a working panel and forms isolated 
   assert.ok((await press('lock', { userId: otherId })).error);
   assert.ok((await press('hide', { guildId: config.guildId })).error);
   assert.ok((await press('rename', { author: otherId })).error);
+  await press('lock');
+  assert.ok((await press('add', { guildId: config.guildId, value: otherId })).error);
+  assert.ok(!channel.permissionOverwrites.cache.has(otherId));
+  assert.ok((await press('add', { value: otherId })).panel);
+  const saved = JSON.parse(await fs.readFile(rooms.getTempVoiceStorageInfo(scoped).filePath, 'utf8'));
+  assert.deepEqual(saved.channels[0].guests[otherId], ['ViewChannel', 'Connect']);
+  assert.equal((await rooms.getTempVoiceOverview(client, config)).channels.length, 0);
   const stale = await press('limit');
   member.voice.channelId = triggerId;
   assert.ok((await press('limit', { customId: stale.modal.custom_id, value: '2' })).error);
@@ -217,9 +250,112 @@ test('lock and hide preserve other overrides, survive a restart and restore exac
 test('the creator cannot lift server restrictions that Bean did not apply', async (t) => {
   const { guild, permissions, sent, press } = await setup(t, { denied: ['Connect', 'ViewChannel'] });
   assert.equal(buttons(sent[0]).filter((item) => item.disabled).length, 2);
+  assert.ok(!buttons(sent[0]).some((item) => item.label === 'Add member'));
+  assert.ok((await press('add', { value: otherId })).error);
+  assert.ok(!permissions.has(otherId));
   assert.ok((await press('show')).error);
   assert.ok((await press('unlock')).error);
   assert.ok(permissions.get(guild.id).deny.has(['Connect', 'ViewChannel']));
+});
+
+test('a guest can join a hidden, locked room until the owner revokes their access', async (t) => {
+  const { guild, channel, guest, sent, press, permissions, client, scoped } = await setup(t);
+  const locked = await press('lock');
+  assert.ok(buttons(locked.panel).some((item) => item.label === 'Add member'));
+  await press('hide');
+  assert.ok(!channel.permissionsFor(guest).has('Connect'));
+  const { modal } = await press('add');
+  assert.equal(modal.components[0].component.type, ComponentType.TextInput);
+  const added = await press('add', { value: otherId, customId: modal.custom_id });
+  assert.equal(added.error, undefined);
+  assert.ok(channel.permissionsFor(guest).has(['ViewChannel', 'Connect']));
+  assert.deepEqual(permissions.get(otherId).allow.toArray().sort(), ['Connect', 'ViewChannel']);
+  assert.ok(permissions.get(guild.id).deny.has(['ViewChannel', 'Connect']));
+  assert.equal(added.panel.embeds[0].toJSON().fields.at(-1).value, `<@${otherId}>`);
+  assert.deepEqual(added.panel.allowedMentions.parse, []);
+  assert.ok(buttons(added.panel).some((item) => item.label === 'Revoke access'));
+  assert.ok((await press('add', { value: otherId })).error);
+  assert.equal((await rooms.getTempVoiceOverview(client, scoped)).channels[0].guests, undefined);
+  const revoke = await press('revoke');
+  const select = revoke.modal.components[0].component;
+  assert.equal(select.type, ComponentType.StringSelect);
+  assert.equal(select.options[0].label, guest.displayName);
+  assert.equal(select.options[0].value, otherId);
+  const revoked = await press('revoke', { value: otherId, customId: revoke.modal.custom_id });
+  assert.ok(!buttons(revoked.panel).some((item) => item.label === 'Revoke access'));
+  assert.ok(!permissions.has(otherId));
+  assert.ok(!channel.permissionsFor(guest).has('Connect'));
+  assert.ok(permissions.get(guild.id).deny.has(['ViewChannel', 'Connect']));
+  assert.equal(sent.length, 1);
+  assert.equal(channel.members.size, 1);
+});
+
+test('guest access survives restarts and revocation preserves other permission overrides', async (t) => {
+  const { client, scoped, guild, channel, guest, permissions, press } = await setup(t);
+  await channel.permissionOverwrites.edit(guest, { ViewChannel: true, Speak: false, SendMessages: true });
+  await press('lock');
+  assert.ok((await press('add', { value: ` <@!${otherId}> ` })).panel);
+  assert.ok(permissions.get(otherId).allow.has('Connect'));
+  const oldPath = rooms.getTempVoiceStorageInfo(scoped).filePath;
+  scoped.dashboard.tempVoicePath = path.join(path.dirname(oldPath), 'restart.json');
+  await fs.copyFile(oldPath, scoped.dashboard.tempVoicePath);
+  await rooms.initializeTempVoiceRooms(client, scoped);
+  const unlocked = await press('unlock');
+  assert.ok(buttons(unlocked.panel).some((item) => item.label === 'Revoke access'));
+  assert.ok(!buttons(unlocked.panel).some((item) => item.label === 'Add member'));
+  guild.members.cache.delete(otherId);
+  assert.ok((await press('revoke', { value: otherId })).panel);
+  const { allow, deny } = permissions.get(otherId);
+  assert.ok(allow.has(['ViewChannel', 'SendMessages']));
+  assert.ok(deny.has('Speak'));
+  assert.ok(!allow.has('Connect') && !deny.has('Connect'));
+});
+
+test('revoking access leaves a later moderator denial and the connected guest in place', async (t) => {
+  const { guest, channel, permissions, press } = await setup(t);
+  await press('lock');
+  await press('add', { value: otherId });
+  await press('hide');
+  assert.ok(channel.permissionsFor(guest).has(['ViewChannel', 'Connect']));
+  channel.members.set(otherId, guest);
+  await channel.permissionOverwrites.edit(guest, { Connect: false });
+  assert.ok((await press('revoke', { value: otherId })).panel);
+  assert.equal(permissions.get(otherId).allow.bitfield, 0n);
+  assert.ok(permissions.get(otherId).deny.has('Connect'));
+  assert.ok(channel.members.has(otherId));
+});
+
+test('guest forms require the connected owner, a current lock, and an eligible server member', async (t) => {
+  const { member, guest, permissions, press, channel } = await setup(t);
+  await press('lock');
+  const { modal } = await press('add');
+  for (const value of ['abc', '18446744073709551616', '<@&444444444444444444>', ownerId, '999999999999999999']) {
+    assert.ok((await press('add', { value })).error);
+  }
+  assert.ok((await press('add', { userId: otherId, value: otherId })).error);
+  member.voice.channelId = triggerId;
+  assert.ok((await press('add', { value: otherId })).error);
+  member.voice.channelId = roomId;
+  guest.user.bot = true;
+  assert.ok((await press('add', { value: otherId })).error);
+  guest.user.bot = false;
+  guest.isCommunicationDisabled = () => true;
+  assert.ok((await press('add', { value: otherId })).error);
+  guest.isCommunicationDisabled = () => false;
+  await press('unlock');
+  assert.ok((await press('add', { value: otherId, customId: modal.custom_id })).error);
+  await press('lock');
+  const role = { id: '999999999999999999', permissions: new PermissionsBitField() };
+  guest.roles.cache.set(role.id, role);
+  await channel.permissionOverwrites.edit(role, { Connect: false });
+  assert.ok((await press('add', { value: otherId })).error);
+  assert.ok(!permissions.has(otherId));
+  await channel.permissionOverwrites.edit(role, { Connect: null });
+  await channel.permissionOverwrites.edit(guest, { ViewChannel: false });
+  assert.ok((await press('add', { value: otherId })).error);
+  assert.ok((await press('revoke', { value: otherId })).error);
+  assert.ok(permissions.get(otherId).deny.has('ViewChannel'));
+  assert.equal(permissions.get(otherId).allow.bitfield, 0n);
 });
 
 test('dashboard deletion retires the saved DM, stale controls cannot change another room', async (t) => {
@@ -233,9 +369,9 @@ test('dashboard deletion retires the saved DM, stale controls cannot change anot
   assert.equal(await rooms.handleTrackedChannelDelete({ id: roomId, guild, client }, config), false);
 });
 
-test('discord.js DM modal edits the original panel without posting another message', async (t) => {
+test('discord.js DM forms edit the original panel without posting another message', async (t) => {
   const { Client, ButtonInteraction, ModalSubmitInteraction, InteractionResponseType } = require('discord.js');
-  const { channel, guild, sent } = await setup(t);
+  const { channel, guild, sent, permissions, press } = await setup(t);
   const client = new Client({ intents: [] });
   t.after(() => client.destroy());
   client.user = { id: botId };
@@ -258,24 +394,34 @@ test('discord.js DM modal edits the original panel without posting another messa
     changes.push({ route, body });
     return JSON.parse(JSON.stringify({ ...message, ...body }));
   });
-  const button = buttons(sent[0]).find((item) => item.label === 'Member limit');
-  await interactions.execute(new ButtonInteraction(client, {
-    ...base, type: 3, data: { custom_id: button.custom_id, component_type: 2 },
-  }));
-  assert.equal(callbacks[0].type, InteractionResponseType.Modal);
-  await interactions.execute(new ModalSubmitInteraction(client, {
-    ...base, type: 5, data: {
-      custom_id: callbacks[0].data.custom_id,
-      components: [{ type: 18, id: 1, component: { type: 4, id: 2, custom_id: 'value', value: '8' } }],
-    },
-  }));
-  assert.deepEqual(callbacks.map((call) => call.type), [
-    InteractionResponseType.Modal, InteractionResponseType.DeferredMessageUpdate,
-  ]);
+  async function submit(label, input) {
+    const button = message.components.flatMap((row) => row.components).find((item) => item.label === label);
+    await interactions.execute(new ButtonInteraction(client, {
+      ...base, type: 3, data: { custom_id: button.custom_id, component_type: ComponentType.Button },
+    }));
+    const modal = callbacks.at(-1);
+    assert.equal(modal.type, InteractionResponseType.Modal);
+    assert.equal(modal.data.components[0].component.type, input.type);
+    await interactions.execute(new ModalSubmitInteraction(client, {
+      ...base, type: 5, data: {
+        custom_id: modal.data.custom_id,
+        components: [{ type: ComponentType.Label, id: 1, component: { id: 2, custom_id: 'value', ...input } }],
+      },
+    }));
+    assert.equal(callbacks.at(-1).type, InteractionResponseType.DeferredMessageUpdate);
+    assert.match(decodeURIComponent(changes.at(-1).route), /messages\/@original$/);
+    message.components = changes.at(-1).body.components;
+  }
+  await submit('Member limit', { type: ComponentType.TextInput, value: '8' });
   assert.equal(channel.userLimit, 8);
-  assert.equal(changes.length, 1);
-  assert.match(decodeURIComponent(changes[0].route), /messages\/@original$/);
   assert.equal(changes[0].body.embeds[0].fields[0].value, '8');
+  message.components = (await press('lock')).panel.components.map((row) => row.toJSON());
+  await submit('Add member', { type: ComponentType.TextInput, value: otherId });
+  assert.ok(permissions.get(otherId).allow.has('Connect'));
+  await submit('Revoke access', { type: ComponentType.StringSelect, values: [otherId] });
+  assert.ok(!permissions.has(otherId));
+  assert.equal(callbacks.length, 6);
+  assert.equal(changes.length, 3);
 });
 
 test('returning during the grace period keeps controls active and empty cleanup retires them once', async (t) => {

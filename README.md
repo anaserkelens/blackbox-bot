@@ -203,6 +203,8 @@ While connected to their room, the creator can use the DM buttons or open a priv
 
 - **Rename** and **Member limit** open short forms. A limit of `0` means unlimited. The existing `/room limit members:<0-99>` command still works.
 - **Lock** denies Connect and **Hide** denies View Channel for `@everyone`. Explicit role and member permissions still apply. Unlock and Show restore only overrides changed by Bean. Existing server restrictions are left in place.
+- After locking the room, choose **Add member** and paste a Discord user ID or member mention. The guest must belong to this server and be eligible to join. They can see and join this room even when hidden. Bean updates the owner's private panel without messaging or moving the guest.
+- **Revoke access** removes the guest permissions Bean added. It leaves connected guests in place and preserves other permissions. The guest list survives unlocking, relocking and bot restarts until the room closes or the owner revokes access.
 - **Refresh** reads the latest settings from Discord. Bean retires the DM controls when the room closes. Each action checks the server, room, creator and current voice connection again, including after a restart.
 
 Optional systems can be enabled from their dedicated dashboard pages. Reaction roles are created there by connecting any existing Discord message link and emoji to any manageable role; no Rules channel or Verified role is required. See [.env.example](.env.example) for deployment and storage options.

@@ -1,4 +1,4 @@
-const { Events, MessageFlags, PermissionFlagsBits } = require('discord.js');
+const { ComponentType, Events, MessageFlags, PermissionFlagsBits } = require('discord.js');
 
 const { recordActivity } = require('../utils/activityFeed');
 const { resolveQuarantineReview } = require('../utils/beanProtection');
@@ -83,7 +83,7 @@ async function replyToRoomOwner(interaction, content) {
 }
 
 async function handleRoomControl(interaction) {
-  const parsed = /^bean-room:(\d{17,20}):(\d{17,20}):(rename|limit|lock|unlock|hide|show|refresh)$/.exec(interaction.customId);
+  const parsed = /^bean-room:(\d{17,20}):(\d{17,20}):(rename|limit|lock|unlock|hide|show|refresh|add|revoke)$/.exec(interaction.customId);
   const client = interaction.client;
   const guild = parsed && client.guilds.cache.get(parsed[1]);
   if (!guild || (interaction.guildId && interaction.guildId !== guild.id)
@@ -91,7 +91,7 @@ async function handleRoomControl(interaction) {
     return replyToRoomOwner(interaction, roomControlError('unavailable'));
   }
   const [, guildId, channelId, action] = parsed;
-  const form = action === 'rename' || action === 'limit';
+  const form = ['rename', 'limit', 'add', 'revoke'].includes(action);
   const button = interaction.isButton();
   if (!button && !(form && interaction.isModalSubmit() && interaction.isFromMessage())) {
     return replyToRoomOwner(interaction, 'That room control is invalid.');
@@ -106,7 +106,12 @@ async function handleRoomControl(interaction) {
     }
 
     await interaction.deferUpdate();
-    const value = form ? interaction.fields.getTextInputValue('value') : undefined;
+    let value;
+    if (form) {
+      value = action === 'revoke' && interaction.fields.getField('value').type === ComponentType.StringSelect
+        ? interaction.fields.getStringSelectValues('value')[0]
+        : interaction.fields.getTextInputValue('value');
+    }
     const result = await controlTempVoiceRoom(...args, action, value);
     if (result.status === 'not_tracked') return interaction.editReply(closedRoomPanel());
     if (!result.channel) return replyToRoomOwner(interaction, roomControlError(result.status));
