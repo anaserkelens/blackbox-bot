@@ -2,12 +2,14 @@ const { fetchGuildChannel } = require('./channels');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-const { ChannelType } = require('discord.js');
+const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const { recordActivity } = require('./activityFeed');
+const { buildRoomPanel, closedRoomPanel, getRoomAccess, updateRoomDM } = require('./tempVoicePanel');
 
 const defaultTempVoicePath = path.join(__dirname, '..', 'data', 'temporary-voice.json');
 const roomTimers = new Map();
 const creationLocks = new Set();
+const pendingChanges = new Set();
 const stateCache = new Map();
 let stateQueue = Promise.resolve();
 
@@ -62,33 +64,13 @@ async function initializeTempVoiceRooms(client, config) {
     .catch(() => true);
   const state = await loadState(config);
   config.channels.tempVoiceTrigger = state.settings.triggerChannelId;
-  let changed = false;
+  if (storageMissing) await mutateState(config, () => {});
 
   for (const room of [...state.channels]) {
-    const channel = await fetchGuildChannel(client, room.channelId, config.guildId);
-
-    if (!channel || channel.type !== ChannelType.GuildVoice) {
-      state.channels = state.channels.filter((item) => item.channelId !== room.channelId);
-      changed = true;
+    const channel = await findTrackedChannel(client, room, config);
+    if (!channel) {
+      if (channel === null) await forgetRoom(client, config, room.channelId);
       continue;
-    }
-
-    if (room.private) {
-      const madePublic = await channel.permissionOverwrites
-        .edit(channel.guild.roles.everyone, {
-          ViewChannel: null,
-          Connect: null,
-        }, { reason: 'Temporary voice rooms are now public by default' })
-        .then(() => true)
-        .catch((error) => {
-          console.error(`Failed to make legacy temporary voice room ${channel.id} public:`, error);
-          return false;
-        });
-
-      if (madePublic) {
-        room.private = false;
-        changed = true;
-      }
     }
 
     if (channel.members.size === 0) {
@@ -96,11 +78,28 @@ async function initializeTempVoiceRooms(client, config) {
     }
   }
 
-  if (changed || storageMissing) {
-    await saveState(config, state);
-  }
-
   return state;
+}
+
+// Only a confirmed deletion should retire the panel. A transient Discord
+// outage or missing access must not orphan a still-active room.
+async function findTrackedChannel(client, room, config) {
+  if (room.guildId !== config.guildId) return undefined;
+  const channel = client.channels.cache.get(room.channelId)
+    || await client.channels.fetch(room.channelId).catch((error) => error.code === 10003 ? null : undefined);
+  if (channel === null) return null;
+  if (channel?.guildId === room.guildId && channel.type === ChannelType.GuildVoice) return channel;
+  return undefined;
+}
+
+async function forgetRoom(client, config, channelId) {
+  cancelRoomDeletion(channelId);
+  const removed = await mutateState(config, (state) => {
+    const index = state.channels.findIndex((room) => room.channelId === channelId && room.guildId === config.guildId);
+    if (index >= 0) return state.channels.splice(index, 1)[0];
+  });
+  if (removed) await updateRoomDM(client, removed, closedRoomPanel());
+  return removed;
 }
 
 async function getTempVoiceSettings(config) {
@@ -117,7 +116,7 @@ async function handleTempVoiceStateUpdate(oldState, newState, client, config) {
   }
 
   if (
-    config.dashboard.features?.temporaryVoice !== false &&
+    (config.dashboard.features?.temporaryVoice ?? state.settings.enabled) &&
     newState.channelId === state.settings.triggerChannelId
   ) {
     await createMemberRoom(member, newState.channel, config);
@@ -138,15 +137,9 @@ async function handleTempVoiceStateUpdate(oldState, newState, client, config) {
 
 async function handleTrackedChannelDelete(channel, config) {
   const state = await loadState(config);
-  const trackedRoom = state.channels.find((room) => room.channelId === channel.id);
-
-  if (!trackedRoom) {
-    return false;
-  }
-
-  cancelRoomDeletion(channel.id);
-  state.channels = state.channels.filter((room) => room.channelId !== channel.id);
-  await saveState(config, state);
+  if (!isTrackedRoom(state, channel.id)) return false;
+  const trackedRoom = await forgetRoom(channel.client, config, channel.id);
+  if (!trackedRoom) return false;
   await recordActivity(config, {
     type: 'voice',
     title: 'Temporary Voice Room Removed',
@@ -163,21 +156,26 @@ async function handleTrackedChannelDelete(channel, config) {
 async function getTempVoiceOverview(client, config) {
   const state = await loadState(config);
   const channels = [];
-  let changed = false;
+  for (const room of [...state.channels]) {
+    const channel = await findTrackedChannel(client, room, config);
 
-  for (const room of state.channels) {
-    const channel = await fetchGuildChannel(client, room.channelId, config.guildId);
-
-    if (!channel || channel.type !== ChannelType.GuildVoice) {
-      changed = true;
+    if (!channel) {
+      if (channel === null) await forgetRoom(client, config, room.channelId);
       continue;
     }
 
     const owner = channel.guild.members.cache.get(room.ownerId)
       || await channel.guild.members.fetch(room.ownerId).catch(() => null);
 
+    const { locked, hidden } = getRoomAccess(channel);
     channels.push({
-      ...room,
+      channelId: room.channelId,
+      guildId: room.guildId,
+      ownerId: room.ownerId,
+      createdAt: room.createdAt,
+      private: locked || hidden,
+      locked,
+      hidden,
       name: channel.name,
       ownerName: owner?.displayName || owner?.user?.globalName || owner?.user?.username || 'Unknown member',
       memberCount: channel.members.size,
@@ -187,12 +185,6 @@ async function getTempVoiceOverview(client, config) {
         .map((member) => member.displayName),
       deleting: roomTimers.has(room.channelId),
     });
-  }
-
-  if (changed) {
-    state.channels = state.channels.filter((room) =>
-      channels.some((channel) => channel.channelId === room.channelId));
-    await saveState(config, state);
   }
 
   return {
@@ -239,60 +231,117 @@ async function saveTempVoiceSettings(client, config, input) {
 
 async function deleteTempVoiceRoom(client, config, channelId, reason = 'Deleted from the Bean dashboard') {
   const state = await loadState(config);
-  const room = state.channels.find((item) => item.channelId === channelId);
+  const room = state.channels.find((item) => item.guildId === config.guildId && item.channelId === channelId);
 
   if (!room) {
     return null;
   }
 
-  cancelRoomDeletion(channelId);
-  const channel = await fetchGuildChannel(client, channelId, config.guildId);
+  const channel = await findTrackedChannel(client, room, config);
+  if (channel === undefined) throw new Error('Bean could not access that voice room.');
+  const { locked, hidden } = channel ? getRoomAccess(channel) : {};
 
   if (channel) {
     await channel.delete(reason);
   }
 
-  state.channels = state.channels.filter((item) => item.channelId !== channelId);
-  await saveState(config, state);
-  return room;
+  await forgetRoom(client, config, channelId);
+  return { channelId, guildId: room.guildId, ownerId: room.ownerId, createdAt: room.createdAt, private: Boolean(locked || hidden) };
 }
 
-async function setTempVoiceRoomLimit(client, config, guildId, userId, channelId, limit) {
-  if (!Number.isInteger(limit) || limit < 0 || limit > 99) {
-    throw new Error('Voice room limits must be between 0 and 99.');
-  }
-
+async function getOwnedRoom(client, config, guildId, userId, channelId) {
+  if (guildId !== config.guildId) return { status: 'not_tracked' };
   const state = await loadState(config);
-  const room = state.channels.find(
-    (item) => item.guildId === guildId && item.channelId === channelId,
-  );
+  const room = state.channels.find((item) => item.guildId === guildId && item.channelId === channelId);
+  if (!room) return { status: 'not_tracked' };
+  if (room.ownerId !== userId) return { status: 'not_owner' };
+  const guild = client.guilds.cache.get(guildId);
+  if (guild?.voiceStates.cache.get(userId)?.channelId !== channelId) return { status: 'disconnected' };
+  const channel = await findTrackedChannel(client, room, config);
+  if (!channel) return { status: 'unavailable' };
+  return { status: 'ready', room, channel };
+}
 
-  if (!room) {
-    return { status: 'not_tracked' };
+async function changeRoomAccess(config, room, channel, action) {
+  const permission = ['lock', 'unlock'].includes(action) ? 'Connect' : 'ViewChannel';
+  const deny = action === 'lock' || action === 'hide';
+  const everyone = channel.guild.roles.everyone;
+  const current = channel.permissionOverwrites.cache.get(everyone.id);
+  const bit = PermissionFlagsBits[permission];
+  if (deny === (current?.deny.has(bit) ?? false)) return { status: 'ready', room, channel };
+  if (!deny && !Object.hasOwn(room.restore, permission)) return { status: 'restricted' };
+
+  const reason = `Temporary room ${action} by ${room.ownerId}`;
+  if (deny) {
+    // Bean must still be able to restore access and clean up the room.
+    const bot = channel.guild.members.me;
+    if (!bot) return { status: 'unavailable' };
+    const botAllow = channel.permissionOverwrites.cache.get(bot.id)?.allow;
+    if (!botAllow?.has(bit)) {
+      await channel.permissionOverwrites.edit(bot, { [permission]: true }, { reason });
+    }
   }
 
-  if (room.ownerId !== userId) {
-    return { status: 'not_owner' };
+  if (channel.guild.voiceStates.cache.get(room.ownerId)?.channelId !== room.channelId) {
+    return { status: 'disconnected' };
   }
+  await channel.permissionOverwrites.edit(everyone, {
+    [permission]: deny ? false : room.restore[permission],
+  }, { reason });
+  // Only restore the exact permission Bean changed, including inherited null.
+  await mutateState(config, () => {
+    if (deny) room.restore[permission] = current?.allow.has(bit) ? true : null;
+    else delete room.restore[permission];
+  });
+  return { status: 'updated', room, channel: await channel.fetch(true) };
+}
 
-  const channel = await fetchGuildChannel(client, channelId, config.guildId);
+async function controlTempVoiceRoom(client, config, guildId, userId, channelId, action, value) {
+  if (pendingChanges.has(channelId)) return { status: 'busy' };
+  pendingChanges.add(channelId);
+  try {
+    const result = await getOwnedRoom(client, config, guildId, userId, channelId);
+    if (result.status !== 'ready') return result;
+    const { room, channel } = result;
+    if (action === 'refresh') return { ...result, channel: await channel.fetch(true) };
 
-  if (!channel || channel.type !== ChannelType.GuildVoice) {
-    return { status: 'unavailable' };
+    let updated;
+    if (action === 'limit') {
+      if (!/^\d{1,2}$/.test(String(value))) return { status: 'invalid_limit' };
+      const limit = Number(value);
+      if (limit === channel.userLimit) return result;
+      const edited = await channel.setUserLimit(limit, `Temporary room limit changed by ${userId}`);
+      updated = { status: 'updated', room, channel: edited, limit };
+    } else if (action === 'rename') {
+      const name = normalizeRoomName(value);
+      if (!name || String(value).length > 100) return { status: 'invalid_name' };
+      if (name === channel.name) return result;
+      const edited = await channel.setName(name, `Temporary room renamed by ${userId}`);
+      updated = { status: 'updated', room, channel: edited };
+    } else if (['lock', 'unlock', 'hide', 'show'].includes(action)) {
+      updated = await changeRoomAccess(config, room, await channel.fetch(true), action);
+      if (updated.status !== 'updated') return updated;
+    } else {
+      return { status: 'unavailable' };
+    }
+
+    const setting = {
+      rename: 'name', limit: 'member limit', lock: 'lock', unlock: 'lock', hide: 'visibility', show: 'visibility',
+    }[action];
+    await recordActivity(config, {
+      type: 'voice',
+      title: 'Temporary Voice Room Updated',
+      summary: `${updated.channel.name} · The owner changed the ${setting}.`,
+      referenceId: `TEMP-VOICE-${action.toUpperCase()}-${channelId}-${Date.now()}`,
+      memberId: userId,
+      guildId,
+      action: `room-${action}`,
+      metadata: { channelId, limit: updated.limit },
+    }).catch((error) => console.error('Failed to record temporary voice update:', error));
+    return updated;
+  } finally {
+    pendingChanges.delete(channelId);
   }
-
-  await channel.setUserLimit(limit, `Temporary room limit changed by ${userId}`);
-  await recordActivity(config, {
-    type: 'voice',
-    title: 'Temporary Voice Room Limit Updated',
-    summary: `${channel.name} is now ${limit === 0 ? 'unlimited' : `limited to ${limit} members`}.`,
-    referenceId: `TEMP-VOICE-LIMIT-${channelId}-${Date.now()}`,
-    memberId: userId,
-    guildId,
-    action: 'room-limit',
-    metadata: { channelId, limit },
-  }).catch((error) => console.error('Failed to record temporary voice limit update:', error));
-  return { status: 'updated', room, limit };
 }
 
 async function createMemberRoom(member, trigger, config) {
@@ -343,7 +392,7 @@ async function createRoom(config, options) {
       channelId: channel.id,
       guildId: guild.id,
       ownerId: member.id,
-      private: false,
+      restore: {},
       createdAt: new Date().toISOString(),
     };
 
@@ -353,6 +402,10 @@ async function createRoom(config, options) {
     });
 
     await member.voice.setChannel(channel, 'Moved into newly created temporary voice room');
+    // DM delivery is optional. A closed inbox must never roll back a successful move.
+    await sendOwnerPanel(config, room, channel, member).catch((error) => {
+      if (error.code !== 50007) console.warn('Could not send the temporary room panel:', error.message);
+    });
     await recordActivity(config, {
       type: 'voice',
       title: 'Temporary Voice Room Created',
@@ -381,42 +434,40 @@ async function createRoom(config, options) {
   }
 }
 
+async function sendOwnerPanel(config, room, channel, member) {
+  const message = await member.user.send(buildRoomPanel(room, channel));
+  const active = await mutateState(config, (state) => {
+    if (!state.channels.includes(room)) return false;
+    room.panelMessageId = message.id;
+    return true;
+  });
+  if (!active) await message.edit(closedRoomPanel());
+}
+
 function scheduleRoomDeletion(client, config, channelId) {
   if (roomTimers.has(channelId)) {
     return;
   }
 
-  const timer = setTimeout(async () => {
+  const timer = setTimeout(() => {
     roomTimers.delete(channelId);
-    const state = await loadState(config);
-    const room = state.channels.find((item) => item.channelId === channelId);
-
-    if (!room) {
-      return;
-    }
-
-    const channel = await fetchGuildChannel(client, channelId, config.guildId);
-
-    if (!channel) {
-      state.channels = state.channels.filter((item) => item.channelId !== channelId);
-      await saveState(config, state);
-      return;
-    }
-
-    if (channel.members.size > 0) {
-      return;
-    }
-
-    await channel.delete('Temporary voice room remained empty for 10 seconds').catch((error) => {
+    return removeEmptyRoom(client, config, channelId).catch((error) => {
       console.error(`Failed to delete empty temporary voice room ${channelId}:`, error);
     });
-
-    state.channels = state.channels.filter((item) => item.channelId !== channelId);
-    await saveState(config, state);
   }, 10000);
 
   timer.unref?.();
   roomTimers.set(channelId, timer);
+}
+
+async function removeEmptyRoom(client, config, channelId) {
+  const state = await loadState(config);
+  const room = state.channels.find((item) => item.channelId === channelId);
+  if (!room) return;
+  const channel = await findTrackedChannel(client, room, config);
+  if (channel === undefined || channel?.members.size > 0) return;
+  if (channel) await channel.delete('Temporary voice room remained empty for 10 seconds');
+  await forgetRoom(client, config, channelId);
 }
 
 function cancelRoomDeletion(channelId) {
@@ -488,13 +539,6 @@ async function mutateState(config, mutator) {
   return task;
 }
 
-async function saveState(config, state) {
-  const cachedState = normalizeState(state, createDefaultState(config));
-  stateCache.set(getTempVoiceStorageInfo(config).filePath, cachedState);
-  await writeState(config, cachedState);
-  return cachedState;
-}
-
 async function writeState(config, state) {
   const { filePath } = getTempVoiceStorageInfo(config);
   const temporaryPath = `${filePath}.${process.pid}.tmp`;
@@ -528,7 +572,10 @@ function normalizeState(input, defaults) {
           channelId: String(room.channelId),
           guildId: String(room.guildId),
           ownerId: String(room.ownerId),
-          private: Boolean(room.private),
+          panelMessageId: /^\d{17,20}$/.test(String(room.panelMessageId)) ? String(room.panelMessageId) : null,
+          restore: Object.fromEntries(['Connect', 'ViewChannel']
+            .filter((key) => room.restore?.[key] === true || room.restore?.[key] === null)
+            .map((key) => [key, room.restore[key]])),
           createdAt: room.createdAt || new Date().toISOString(),
         }))
       : [],
@@ -536,8 +583,10 @@ function normalizeState(input, defaults) {
 }
 
 module.exports = {
+  controlTempVoiceRoom,
   createTempVoiceRoomName,
   deleteTempVoiceRoom,
+  getOwnedRoom,
   getTempVoiceSettings,
   getTempVoiceOverview,
   getTempVoiceStorageInfo,
@@ -546,5 +595,4 @@ module.exports = {
   initializeTempVoiceRooms,
   normalizeRoomName,
   saveTempVoiceSettings,
-  setTempVoiceRoomLimit,
 };

@@ -33,7 +33,7 @@
 - Audited reason corrections and case revocation
 - Join-to-create temporary voice rooms
 - Instant public rooms named after their creators
-- Owner-only `/room limit` capacity control
+- Owner DM panel for names, limits, locks and visibility, with private `/room panel` and `/room limit` commands
 - 10-second empty-room cleanup
 - Dashboard Voice Rooms configuration and active-room oversight
 - Dashboard-only Scheduled Mailbox queue with automatic publishing and retries

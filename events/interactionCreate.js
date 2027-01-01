@@ -3,11 +3,22 @@ const { Events, MessageFlags, PermissionFlagsBits } = require('discord.js');
 const { recordActivity } = require('../utils/activityFeed');
 const { resolveQuarantineReview } = require('../utils/beanProtection');
 const { config } = require('../utils/config');
+const { runWithGuild } = require('../utils/guildContext');
 const { canUseModerationCommand } = require('../utils/moderationActions');
+const { controlTempVoiceRoom, getOwnedRoom } = require('../utils/tempVoiceRooms');
+const { buildRoomModal, buildRoomPanel, closedRoomPanel, roomControlError, updateRoomDM } = require('../utils/tempVoicePanel');
 
 const name = Events.InteractionCreate;
 
 async function execute(interaction) {
+  // Only the room controls can come from DMs. All other routes stay guild-only.
+  if (interaction.customId?.startsWith('bean-room:')) {
+    await handleRoomControl(interaction).catch(async (error) => {
+      console.error('Temporary voice control failed:', error.message);
+      await replyToRoomOwner(interaction, roomControlError('failed')).catch(() => null);
+    });
+    return;
+  }
   if (!interaction.guildId || interaction.guildId !== config.guildId) return;
   if (interaction.isButton() && interaction.customId.startsWith('bean-quarantine:')) {
     await handleQuarantineReviewButton(interaction);
@@ -63,6 +74,47 @@ async function execute(interaction) {
       await interaction.reply(response);
     }
   }
+}
+
+async function replyToRoomOwner(interaction, content) {
+  const response = { content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } };
+  if (interaction.deferred || interaction.replied) return interaction.followUp(response);
+  return interaction.reply(response);
+}
+
+async function handleRoomControl(interaction) {
+  const parsed = /^bean-room:(\d{17,20}):(\d{17,20}):(rename|limit|lock|unlock|hide|show|refresh)$/.exec(interaction.customId);
+  const client = interaction.client;
+  const guild = parsed && client.guilds.cache.get(parsed[1]);
+  if (!guild || (interaction.guildId && interaction.guildId !== guild.id)
+    || interaction.message?.author?.id !== client.user.id) {
+    return replyToRoomOwner(interaction, roomControlError('unavailable'));
+  }
+  const [, guildId, channelId, action] = parsed;
+  const form = action === 'rename' || action === 'limit';
+  const button = interaction.isButton();
+  if (!button && !(form && interaction.isModalSubmit() && interaction.isFromMessage())) {
+    return replyToRoomOwner(interaction, 'That room control is invalid.');
+  }
+
+  return runWithGuild(guildId, async () => {
+    const args = [client, config, guildId, interaction.user.id, channelId];
+    if (button && form) {
+      const owner = await getOwnedRoom(...args);
+      if (owner.status !== 'ready') return replyToRoomOwner(interaction, roomControlError(owner.status));
+      return interaction.showModal(buildRoomModal(owner.room, owner.channel, action));
+    }
+
+    await interaction.deferUpdate();
+    const value = form ? interaction.fields.getTextInputValue('value') : undefined;
+    const result = await controlTempVoiceRoom(...args, action, value);
+    if (result.status === 'not_tracked') return interaction.editReply(closedRoomPanel());
+    if (!result.channel) return replyToRoomOwner(interaction, roomControlError(result.status));
+
+    const panel = buildRoomPanel(result.room, result.channel);
+    await interaction.editReply(panel);
+    if (interaction.guildId && result.status === 'updated') await updateRoomDM(client, result.room, panel);
+  }, guild.name);
 }
 
 async function handleQuarantineReviewButton(interaction) {

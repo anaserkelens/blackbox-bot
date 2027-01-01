@@ -1,11 +1,15 @@
 const { MessageFlags, SlashCommandBuilder } = require('discord.js');
 
 const { config } = require('../utils/config');
-const { setTempVoiceRoomLimit } = require('../utils/tempVoiceRooms');
+const { controlTempVoiceRoom, getOwnedRoom } = require('../utils/tempVoiceRooms');
+const { buildRoomPanel, roomControlError, updateRoomDM } = require('../utils/tempVoicePanel');
 
 const data = new SlashCommandBuilder()
   .setName('room')
   .setDescription('Control your temporary voice room.')
+  .addSubcommand((subcommand) =>
+    subcommand.setName('panel').setDescription('Open your voice room controls privately.'),
+  )
   .addSubcommand((subcommand) =>
     subcommand
       .setName('limit')
@@ -30,58 +34,26 @@ async function execute(interaction) {
     return;
   }
 
-  const member = interaction.guild.members.cache.get(interaction.user.id)
-    || await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
-  const channelId = member?.voice?.channelId;
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const channelId = interaction.guild.voiceStates.cache.get(interaction.user.id)?.channelId;
+  if (!channelId) return interaction.editReply('Join your temporary voice room to use its controls.');
 
-  if (!channelId) {
-    await interaction.reply({
-      content: 'Join your temporary voice room before changing its member limit.',
-      flags: MessageFlags.Ephemeral,
-    });
-    return;
+  const args = [interaction.client, config, interaction.guildId, interaction.user.id, channelId];
+  if (interaction.options.getSubcommand() === 'panel') {
+    const owner = await getOwnedRoom(...args);
+    if (!owner.channel) return interaction.editReply(roomControlError(owner.status));
+    return interaction.editReply(buildRoomPanel(owner.room, owner.channel));
   }
 
   const limit = interaction.options.getInteger('members', true);
-  const result = await setTempVoiceRoomLimit(
-    interaction.client,
-    config,
-    interaction.guildId,
-    interaction.user.id,
-    channelId,
-    limit,
-  );
-
-  if (result.status === 'not_tracked') {
-    await interaction.reply({
-      content: 'This is not a temporary room created by Bean.',
-      flags: MessageFlags.Ephemeral,
-    });
-    return;
+  const result = await controlTempVoiceRoom(...args, 'limit', limit);
+  if (!result.channel) return interaction.editReply(roomControlError(result.status));
+  await interaction.editReply(limit === 0
+    ? `<#${channelId}> is now unlimited.`
+    : `<#${channelId}> is now limited to ${limit} member${limit === 1 ? '' : 's'}.`);
+  if (result.status === 'updated') {
+    await updateRoomDM(interaction.client, result.room, buildRoomPanel(result.room, result.channel));
   }
-
-  if (result.status === 'not_owner') {
-    await interaction.reply({
-      content: 'Only the member who created this room can change its limit.',
-      flags: MessageFlags.Ephemeral,
-    });
-    return;
-  }
-
-  if (result.status === 'unavailable') {
-    await interaction.reply({
-      content: 'Bean could not find that voice room anymore.',
-      flags: MessageFlags.Ephemeral,
-    });
-    return;
-  }
-
-  await interaction.reply({
-    content: limit === 0
-      ? `<#${channelId}> is now unlimited.`
-      : `<#${channelId}> is now limited to ${limit} member${limit === 1 ? '' : 's'}.`,
-    flags: MessageFlags.Ephemeral,
-  });
 }
 
 module.exports = { data, execute };

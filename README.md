@@ -193,13 +193,17 @@ Community Growth uses `RAILWAY_VOLUME_MOUNT_PATH/community-growth.json` automati
 
 ## Temporary Voice Rooms
 
-When a member joins the create lobby (`TEMP_VOICE_TRIGGER_CHANNEL_ID`, default `1520514900978307226`), Bean immediately creates a public voice channel named `— DISPLAY NAME'S ROOM` under the lobby's category, gives its creator room-management permission, and moves them inside. The server-specific display name is preferred, with the global name and username used only as fallbacks. There is no DM, button, or naming form.
+When a member joins the create lobby (`TEMP_VOICE_TRIGGER_CHANNEL_ID`, default `1520514900978307226`), Bean creates `— DISPLAY NAME'S ROOM` under the lobby's category, gives its creator room-management permission, moves them inside and sends them one DM with a settings panel. A blocked DM never cancels room creation or triggers a public fallback.
 
 Bean needs Manage Channels, Manage Roles, Move Members, View Channels, Connect, and Speak in the lobby's server/category. The invite link above includes those permissions.
 
 Tracked rooms are deleted after they remain completely empty for 10 seconds. Their IDs and owners are stored at `RAILWAY_VOLUME_MOUNT_PATH/temporary-voice.json` when a Railway volume is attached, or at `TEMP_VOICE_PATH` when overridden. The dashboard Voice Rooms tab can enable or pause creation, change the lobby, show active rooms and occupants, and delete a room immediately.
 
-The room creator can use `/room limit members:<0-99>` while connected to their temporary room. A value of `0` removes the limit. Other members cannot change the room's capacity, and no additional room controls are exposed.
+While connected to their room, the creator can use the DM buttons or open a private copy in the server with `/room panel`. Bean updates the same panel after a change. If the panel goes missing, run `/room panel` again.
+
+- **Rename** and **Member limit** open short forms. A limit of `0` means unlimited. The existing `/room limit members:<0-99>` command still works.
+- **Lock** denies Connect and **Hide** denies View Channel for `@everyone`. Explicit role and member permissions still apply. Unlock and Show restore only overrides changed by Bean. Existing server restrictions are left in place.
+- **Refresh** reads the latest settings from Discord. Bean retires the DM controls when the room closes. Each action checks the server, room, creator and current voice connection again, including after a restart.
 
 Optional systems can be enabled from their dedicated dashboard pages. Reaction roles are created there by connecting any existing Discord message link and emoji to any manageable role; no Rules channel or Verified role is required. See [.env.example](.env.example) for deployment and storage options.
 

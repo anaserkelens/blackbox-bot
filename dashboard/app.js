@@ -7095,7 +7095,8 @@ function renderVoiceRoomList() {
     heading.className = 'voice-room-card-heading';
     title.textContent = room.name;
     badge.className = 'voice-room-visibility ' + (room.private ? 'private' : 'public');
-    badge.textContent = room.private ? 'Private' : 'Public';
+    badge.textContent = room.hidden && room.locked ? 'Hidden & locked'
+      : room.hidden ? 'Hidden' : room.locked ? 'Locked' : 'Open';
     const occupancy = room.userLimit
       ? room.memberCount + ' / ' + room.userLimit
       : String(room.memberCount);
