@@ -1,5 +1,6 @@
 const { Events } = require('discord.js');
 
+const { restoreBeanArtworkOnce } = require('../scripts/restore-bean-artwork');
 const { config } = require('../utils/config');
 const { getModerationCasesStorageInfo } = require('../utils/moderationCases');
 const { getProtectionStorageInfo } = require('../utils/beanProtection');
@@ -14,6 +15,15 @@ const once = true;
 
 async function execute(client) {
   console.log(`Logged in as ${client.user.tag}`);
+
+  try {
+    const status = await restoreBeanArtworkOnce(client.user, config);
+    if (status === 'restored') console.log('Restored Bean’s original global avatar and banner.');
+    if (status === 'no-storage') console.warn('No persistent storage for the one-time restore. Run node scripts/restore-bean-artwork.js once in the bot environment.');
+    if (status === 'pending') console.warn('Bean artwork restore already started. Check the account images before retrying.');
+  } catch (error) {
+    console.error('Bean artwork restore failed:', error.status || error.code || error.message);
+  }
 
   const presenceStorage = getPresenceSettingsStorageInfo(config);
   const moderationCasesStorage = getModerationCasesStorageInfo(config);

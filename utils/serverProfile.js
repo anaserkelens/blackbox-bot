@@ -102,6 +102,12 @@ function normalizeImage(image, config) {
   return `data:image/${type};base64,${buffer.toString('base64')}`;
 }
 
+async function readDefaultArtwork(field) {
+  if (field !== 'avatar' && field !== 'banner') throw profileError('Unknown artwork.');
+  const file = path.join(__dirname, '..', 'dashboard', 'assets', `bean-default-${field}.png`);
+  return 'data:image/png;base64,' + await fs.readFile(file, 'base64');
+}
+
 async function buildChanges(action, body, config) {
   if (action === 'reset') {
     const { field } = body;
@@ -109,9 +115,7 @@ async function buildChanges(action, body, config) {
     const changes = {};
     for (const key of field === 'all' ? fields : [field]) {
       if (key === 'avatar' || key === 'banner') {
-        // The account images may have been overwritten by an older dashboard.
-        const file = path.join(__dirname, '..', 'dashboard', 'assets', `bean-default-${key}.png`);
-        changes[key] = 'data:image/png;base64,' + await fs.readFile(file, 'base64');
+        changes[key] = await readDefaultArtwork(key);
       } else {
         changes[key === 'nickname' ? 'nick' : key] = null;
       }
@@ -163,4 +167,4 @@ async function updateServerProfile(client, guild, config, action, body, actorId)
   }
 }
 
-module.exports = { getSessionBotIdentity, getServerProfile, updateServerProfile, getProfileStorageInfo };
+module.exports = { getSessionBotIdentity, getServerProfile, updateServerProfile, getProfileStorageInfo, readDefaultArtwork };

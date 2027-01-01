@@ -4,12 +4,64 @@ const os = require('node:os');
 const path = require('node:path');
 const { once } = require('node:events');
 const { test } = require('node:test');
-const { GuildMemberManager } = require('discord.js');
+const { Client, ClientUser, GuildMemberManager } = require('discord.js');
+const { restoreBeanArtworkOnce } = require('../scripts/restore-bean-artwork');
 
 process.env.DISCORD_TOKEN = 'test-token';
 process.env.DISCORD_GUILD_ID = '111111111111111111';
 const { config } = require('../utils/config');
 const { startDashboard } = require('../utils/dashboardServer');
+
+test('one-time repair updates only the original Bean account images and skips future boots', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bean-artwork-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const client = new Client({ intents: [] });
+  t.after(() => client.destroy());
+  const account = {
+    id: '555555555555555555', username: 'Bean', discriminator: '2164',
+    bot: true, avatar: 'old-avatar', banner: 'old-banner',
+  };
+  const settings = { clientId: account.id, dashboard: { railwayVolumeMountPath: root } };
+  client.user = new ClientUser(client, account);
+  const updates = [];
+  t.mock.method(client.rest, 'patch', async (route, { body }) => {
+    updates.push({ route: decodeURIComponent(route), body: JSON.parse(JSON.stringify(body)) });
+    return { ...account, avatar: 'blue-avatar', banner: 'blue-banner' };
+  });
+
+  assert.equal(await restoreBeanArtworkOnce(client.user, { ...settings, isAdditionalGuild: true }), 'skipped');
+  assert.equal(await restoreBeanArtworkOnce(client.user, { ...settings, clientId: '666666666666666666' }), 'skipped');
+  assert.equal(await restoreBeanArtworkOnce(new ClientUser(client, { ...account, discriminator: '0001' }), settings), 'skipped');
+  assert.equal(await restoreBeanArtworkOnce(client.user, { dashboard: {} }), 'no-storage');
+  assert.equal(updates.length, 0);
+
+  assert.equal(await restoreBeanArtworkOnce(client.user, settings), 'restored');
+  assert.equal(client.user.avatar, 'blue-avatar');
+  assert.equal(client.user.banner, 'blue-banner');
+  assert.equal(updates[0].route, '/users/@me');
+  assert.deepEqual(Object.keys(updates[0].body).sort(), ['avatar', 'banner']);
+  for (const field of ['avatar', 'banner']) {
+    const png = await fs.readFile(path.join(__dirname, '../dashboard/assets', `bean-default-${field}.png`));
+    assert.equal(updates[0].body[field], 'data:image/png;base64,' + png.toString('base64'));
+  }
+  const restarted = new ClientUser(client, { ...account, avatar: 'later-choice' });
+  assert.equal(await restoreBeanArtworkOnce(restarted, settings), 'already-restored');
+  assert.equal(updates.length, 1);
+});
+
+test('a rejected Discord edit does not mark the artwork as restored', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bean-retry-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const settings = { dashboard: { settingsPath: path.join(root, 'settings.json') } };
+  const user = {
+    id: '555555555555555555', username: 'Bean', discriminator: '2164', bot: true,
+    edit: async () => { throw new Error('Rejected'); },
+  };
+  await assert.rejects(restoreBeanArtworkOnce(user, settings), /Rejected/);
+  assert.deepEqual(await fs.readdir(root), []);
+  user.edit = async () => ({ avatar: 'restored', banner: 'restored' });
+  assert.equal(await restoreBeanArtworkOnce(user, settings), 'restored');
+});
 
 test('Bean profile edits and blue artwork resets only PATCH the selected guild member', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bean-profile-'));
